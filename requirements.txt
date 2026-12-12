@@ -1,0 +1,9 @@
+faster-whisper>=1.1
+sounddevice
+numpy
+pystray
+pillow
+psutil
+requests
+nvidia-cublas-cu12
+nvidia-cudnn-cu12==9.*

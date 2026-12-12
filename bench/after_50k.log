@@ -1,0 +1,31 @@
+warming bonsai-27b-50k:latest
+baseline bonsai-27b-50k:latest: 18.6 tok/s   loaded: ['bonsai-27b-50k:latest@11434 5.8/7.8GB']
+   [faster_whisper] Processing audio with duration 00:01.000
+   [murmur.stt] Loaded large-v3-turbo on cuda/int8_float16 in 4.6s
+with Whisper loaded (large-v3-turbo on CUDA): 18.8 tok/s
+   [murmur.cleanup] editor on CPU (guest: bonsai-27b-50k:latest loaded)
+   [faster_whisper] Processing audio with duration 00:11.045
+   [faster_whisper] VAD filter removed 00:00.000 of audio
+# 1 dictation  2.36s ai=True | bonsai-27b-50k:latest  18.0 tok/s reload  0.01s | ['murmur-editor-v2:latest@11435 0.0/1.8GB', 'bonsai-27b-50k:latest@11434 5.8/7.8GB']
+   [murmur.cleanup] editor on CPU (guest: bonsai-27b-50k:latest loaded)
+   [faster_whisper] Processing audio with duration 00:11.045
+   [faster_whisper] VAD filter removed 00:00.000 of audio
+# 2 dictation  1.41s ai=True | bonsai-27b-50k:latest  18.8 tok/s reload  0.00s | ['murmur-editor-v2:latest@11435 0.0/1.8GB', 'bonsai-27b-50k:latest@11434 5.8/7.8GB']
+   [murmur.cleanup] editor on CPU (guest: bonsai-27b-50k:latest loaded)
+   [faster_whisper] Processing audio with duration 00:11.045
+   [faster_whisper] VAD filter removed 00:00.000 of audio
+# 3 dictation  1.38s ai=True | bonsai-27b-50k:latest  18.8 tok/s reload  0.01s | ['murmur-editor-v2:latest@11435 0.0/1.8GB', 'bonsai-27b-50k:latest@11434 5.8/7.8GB']
+   [murmur.cleanup] editor on CPU (guest: bonsai-27b-50k:latest loaded)
+   [faster_whisper] Processing audio with duration 00:11.045
+   [faster_whisper] VAD filter removed 00:00.000 of audio
+# 4 dictation  1.40s ai=True | bonsai-27b-50k:latest  18.4 tok/s reload  0.01s | ['murmur-editor-v2:latest@11435 0.0/1.8GB', 'bonsai-27b-50k:latest@11434 5.8/7.8GB']
+   [murmur.cleanup] editor on CPU (guest: bonsai-27b-50k:latest loaded)
+   [faster_whisper] Processing audio with duration 00:11.045
+   [faster_whisper] VAD filter removed 00:00.000 of audio
+# 5 dictation  1.35s ai=True | bonsai-27b-50k:latest  17.8 tok/s reload  0.00s | ['murmur-editor-v2:latest@11435 0.0/1.8GB', 'bonsai-27b-50k:latest@11434 5.8/7.8GB']
+   [murmur.cleanup] editor on CPU (guest: bonsai-27b-50k:latest loaded)
+   [faster_whisper] Processing audio with duration 00:11.045
+   [faster_whisper] VAD filter removed 00:00.000 of audio
+   text: Some can you send me the report by Thursday, and also check the budget numbers before the meeting.
+during generation: dictation 2.04s ai=True | bonsai-27b-50k:latest 17.4 tok/s
+SUMMARY {"user_model": "bonsai-27b-50k:latest", "baseline_tps": 18.6, "with_whisper_tps": 18.8, "after_dictation_tps_mean": 18.4, "after_dictation_tps_min": 17.8, "reloads": 0, "dictation_s_mean": 1.58, "ai_used": 5, "rounds": 5, "concurrent_tps": 17.4, "concurrent_dictation_s": 2.04, "llm_model": "murmur-editor-v2", "llm_url": "http://127.0.0.1:11435"}

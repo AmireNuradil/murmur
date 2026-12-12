@@ -1,0 +1,11 @@
+warming bonsai-27b-4k:latest
+baseline bonsai-27b-4k:latest: 49.9 tok/s   loaded: ['bonsai-27b-4k:latest@11436 4.3/4.3GB']
+with Whisper loaded (large-v3-turbo on CUDA): 50.1 tok/s
+# 1 dictation  2.00s ai=True | bonsai-27b-4k:latest  50.4 tok/s reload  5.59s | ['bonsai-27b-4k:latest@11436 4.3/4.3GB']
+# 2 dictation  1.85s ai=True | bonsai-27b-4k:latest  50.6 tok/s reload  5.69s | ['bonsai-27b-4k:latest@11436 4.3/4.3GB']
+# 3 dictation  1.86s ai=True | bonsai-27b-4k:latest  50.6 tok/s reload  5.36s | ['bonsai-27b-4k:latest@11436 4.3/4.3GB']
+# 4 dictation  1.91s ai=True | bonsai-27b-4k:latest  50.2 tok/s reload  5.38s | ['bonsai-27b-4k:latest@11436 4.3/4.3GB']
+# 5 dictation  1.84s ai=True | bonsai-27b-4k:latest  50.4 tok/s reload  5.40s | ['bonsai-27b-4k:latest@11436 4.3/4.3GB']
+   text: Some can you to send me the report by Thursday, and also check the budget numbers before the meeting.
+during generation: dictation 3.02s ai=True | bonsai-27b-4k:latest 49.6 tok/s
+SUMMARY {"user_model": "bonsai-27b-4k:latest", "baseline_tps": 49.9, "with_whisper_tps": 50.1, "after_dictation_tps_mean": 50.4, "after_dictation_tps_min": 50.2, "reloads": 5, "dictation_s_mean": 1.89, "ai_used": 5, "rounds": 5, "concurrent_tps": 49.6, "concurrent_dictation_s": 3.02, "llm_model": "murmur-editor-v2", "llm_url": "http://127.0.0.1:11436"}

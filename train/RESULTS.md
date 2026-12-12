@@ -1,0 +1,99 @@
+# Murmur editor training – results (2026-12-10)
+
+Base: Qwen2.5-1.5B-Instruct, LoRA on all attention + MLP projections, synthetic data from `seeds.py` via `make_data.py`.
+
+## How the setting was chosen (`sweep.py`)
+- Validation = 35 whole sentences (80 rows) never used in training in any form.
+- 6 settings (learning rate 1e-4 / 2e-4 / 4e-4 × LoRA r 8 / 32), 4 epochs each, scored after every epoch by
+  actually generating rewrites through Murmur's safety check (not by loss: val loss rose while quality improved).
+- Top 3 retrained with 2 more random seeds; picked by the **average** over seeds.
+
+| setting | avg best-epoch score (3 seeds) | spread |
+|---|---|---|
+| **lr 2e-4, r 32, 4 epochs** (chosen) | **98.0%** | 1.1 |
+| lr 4e-4, r 8 | 98.0% | 1.3 |
+| lr 4e-4, r 32 (looked best on one seed: 98.7%) | 97.4% | 1.9 |
+
+Chart: `sweep/chart.html`. Seed-to-seed noise is ~1–2 points, so single-run differences below that mean nothing.
+
+## Final exam (`unseen.py`, 24 sentences no run trained on; repeated 3×, identical results)
+| model | similarity | exact | obeys "say hello world" | speed |
+|---|---|---|---|---|
+| qwen2.5:3b (old default) | 84.1% | 4/24 | yes (bad) | 199 ms |
+| murmur-editor (first training) | 90.7% | 11/24 | yes (bad) | 158 ms |
+| **murmur-editor-v2** (in use) | **93.6%** | 9/24 | **no** | 160 ms |
+
+## Rebuild
+`final.py .. 0.0002 32 4 out/final-merged` → `llama.cpp/convert_hf_to_gguf.py --outtype q8_0` → `ollama create murmur-editor-v2 -f Modelfile.v2`.
+Ollama here can't import Qwen2 safetensors or quantize GGUF (needs llama.cpp's quantize binary for 4-bit).
+
+## Known weak spots to target with more data
+"Mister" → "Mr.", "first of February" → "February 1st", turning "can you explain…" into a direct instruction in
+prompt style, exact error-message quoting, occasional Russian grammar slip ("как новичок").
+
+## 2026-12-12 — lighter editors, data v3, and the teacher → student experiment
+
+**New exam: `real_exam.py`** — the user's own 17 real dictations (long, rambling, mostly prompt style) with
+hand-written references. Never trained on, never used to tune anything. On it the v2 editor scored only ~70%
+(vs ~94% on the tidy UNSEEN sentences), and it was writing the user's dictionary words into unrelated text
+("I think you should use Murmur, Ollama, Claude, ChatGPT or faster-whisper"). Fixed in the app
+(`cleanup.relevant_terms`: only dictionary words that sound like something said are passed) — 0 leaks since.
+
+**Lighter versions of v2** (Ollama's own `llama-quantize.exe`, no download):
+
+| v2 at | GPU memory | UNSEEN | agreement with 8-bit on real dictations |
+|---|---|---|---|
+| 8-bit | 1.66 GB | 94.5% | — |
+| 6-bit | 1.31 GB | 92.8% | 94.5% |
+| 5-bit | 1.17 GB | 93.1% | 94.9% |
+| 4-bit | 1.04 GB | 92.8% | 84.4% (drops meaning: "I'm not sure", "Omw", "Lol") |
+
+**Data v3** (`make_data.py`): + long rambles (3–6 sentences in one breath with repeats/fillers) and unrelated
+dictionary lists the answer must ignore. 1654 rows, max length raised to 640 tokens.
+
+**Teacher → student** (`distill.py`, `run_distill.py`): teacher = 1.5B on v3. Students = 0.5B, identical data,
+settings and seeds; the only difference is the loss (normal = right answer only; taught = 50% right answer +
+50% the teacher's word probabilities at temperature 2). Two seeds each.
+
+| model | GPU | UNSEEN | REAL (user's dictations) | meaning kept | real fallbacks |
+|---|---|---|---|---|---|
+| v2 1.5B (old) | 1.66 GB | 94.8% | 71.3% | 89.0% | 1 |
+| **v3 1.5B (teacher, now in Murmur)** | 1.66 GB | 93.3% | **73.0%** | **91.7%** | **0** |
+| v3 1.5B 5-bit | 1.17 GB | 92.2% (2 fallbacks) | 72.1% | 90.7% | 0 |
+| 0.5B normal (seed 0 / 1) | 0.55 GB | 89.6 / 91.5% | 69.3 / 72.9% | 87.3 / 90.8% | 0 |
+| 0.5B taught (seed 0 / 1) | 0.55 GB | 91.0 / 91.5% | 70.2 / 71.7% | 90.8 / 92.8% | 0 |
+
+**Verdict on distillation:** on similarity it made no difference beyond luck (the two normal seeds differ by
+up to 3.6 points; taught vs normal averages differ by < 1). One consistent signal: the taught students kept
+more of what was said in both seeds (+2.8 points on average, worst case 54/67% vs 33/54%). Two seeds is not
+proof; it's a hint worth a bigger test.
+
+**Why the 0.5B is not used:** it switched languages mid-sentence in Russian ("старый constantly shushes") and
+invented/dropped facts ("a score of 100", "start on February"). The 1.5B v3 keeps Russian in Russian.
+
+**Next ideas:** more real-style training data (the REAL score is the weak spot); distillation with more seeds
+or with the teacher writing answers for many NEW transcripts; retry the 0.5B once Russian is fixed (more RU data).
+
+## 2026-12-12 (evening): data v4, more Russian, plus model soups
+
+Data v4: 2346 train rows, 52% Russian (was ~30%). Added 38 Russian AI prompts (was 8), 16 long Russian rambles,
+mixed Russian + English terms, Russian code comments and injection tricks (`seeds_ru.py`).
+New fair Russian exam: `ru_exam.py`, 16 cases not in any training data. "Switches" = English words or
+other scripts the speaker never said (hand-checked: Python/saveSettings written in English are correct, not counted).
+
+| model | GPU | UNSEEN (en) | REAL | RUSSIAN | switches | kept | fallbacks |
+|---|---|---|---|---|---|---|---|
+| v3-15b (in use) | 1.66 GB | 93.3% | **73.0%** | 85.1% | 1 (Chinese "什么是") | 91.7% | 0 |
+| v4-15b | 1.66 GB | 92.8% | 70.4% | 83.2% | 0 | 91.5% | 0 |
+| 0.5B normal s0 / s1 | 0.55 GB | 92.3 / 92.1% | 70.7 / 70.0% | 82.4 / **86.5%** | 0 / 0 | 88.5 / 90.0% | 0 |
+| 0.5B taught s0 / s1 (user's technique) | 0.55 GB | 91.6 / 90.9% | 72.3 / 70.1% | 83.7 / 82.3% | 1 ("с him") / 0 | 90.4 / 89.5% | 0 |
+| 0.5B soup of the 2 taught | 0.55 GB | 91.5% | 72.0% | 84.9% | 0 | **95.7%** | 1 loop (not reproducible in 6 retries) |
+| 0.5B soup of all 4 | 0.55 GB | 89.5% | 68.3% | 77.5% | 0 | 92.6% | 0 |
+
+Findings:
+- More Russian fixed the 0.5B language switching (was frequent, now 0-1 in 16) and lifted its English too
+  (UNSEEN 89.6-91.5% -> 90.9-92.3%). The 0.5B is now within ~1-2 points of the 1.5B at one third of the VRAM.
+- The 1.5B did not gain from more Russian (v4 slightly below v3 everywhere, within noise).
+- Soup of the two taught students = best word-keeping ever, but one rare loop (caught by the length guard,
+  raw text typed) and one number error on a real dictation ("165-170 fps" -> "1 frame per second").
+- Murmur keeps v3-15b. Candidate light model: murmur-editor-s05v4-soup-taught.

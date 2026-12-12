@@ -1,0 +1,24 @@
+# local environment
+.venv/
+__pycache__/
+*.pyc
+
+# personal: settings, dictation history, logs, downloaded models, CUDA copies, Murmur's model store
+data/
+
+# personal: the owner's real dictations (exam stays local)
+train/real_exam.py
+
+# big or re-downloadable: base models, training checkpoints, built models (models are GitHub release files)
+train/base/
+train/sweep/*/
+train/out/*
+!train/out/MODELS.md
+train/llama.cpp/
+
+# logs (may quote real dictations); benchmark logs are only numbers
+*.log
+!bench/*.log
+*.lnk
+bench/server_*.log
+train/finish_v3.sh

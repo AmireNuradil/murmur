@@ -1,0 +1,16 @@
+warming bonsai-27b-4k:latest
+baseline bonsai-27b-4k:latest: 50.3 tok/s   loaded: ['bonsai-27b-4k:latest@11434 4.5/4.5GB']
+with Whisper loaded (large-v3-turbo on CUDA): 50.3 tok/s
+# 1 dictation  9.21s ai=True | bonsai-27b-4k:latest  50.7 tok/s reload  0.00s | ['bonsai-27b-4k:latest@11434 4.5/4.5GB', 'murmur-editor-v2:latest@11434 1.8/1.8GB']
+# 2 dictation  0.79s ai=True | bonsai-27b-4k:latest  49.8 tok/s reload  0.00s | ['bonsai-27b-4k:latest@11434 4.5/4.5GB', 'murmur-editor-v2:latest@11434 1.8/1.8GB']
+# 3 dictation  0.94s ai=True | bonsai-27b-4k:latest  49.9 tok/s reload  0.00s | ['bonsai-27b-4k:latest@11434 4.5/4.5GB', 'murmur-editor-v2:latest@11434 1.8/1.8GB']
+# 4 dictation  0.70s ai=True | bonsai-27b-4k:latest  50.2 tok/s reload  0.00s | ['bonsai-27b-4k:latest@11434 4.5/4.5GB', 'murmur-editor-v2:latest@11434 1.8/1.8GB']
+# 5 dictation  0.66s ai=True | bonsai-27b-4k:latest  50.2 tok/s reload  0.00s | ['bonsai-27b-4k:latest@11434 4.5/4.5GB', 'murmur-editor-v2:latest@11434 1.8/1.8GB']
+# 6 dictation  0.71s ai=True | bonsai-27b-4k:latest  49.8 tok/s reload  0.00s | ['bonsai-27b-4k:latest@11434 4.5/4.5GB', 'murmur-editor-v2:latest@11434 1.8/1.8GB']
+# 7 dictation  0.85s ai=True | bonsai-27b-4k:latest  50.2 tok/s reload  0.00s | ['bonsai-27b-4k:latest@11434 4.5/4.5GB', 'murmur-editor-v2:latest@11434 1.8/1.8GB']
+# 8 dictation  0.72s ai=True | bonsai-27b-4k:latest  49.8 tok/s reload  0.00s | ['bonsai-27b-4k:latest@11434 4.5/4.5GB', 'murmur-editor-v2:latest@11434 1.8/1.8GB']
+# 9 dictation  0.64s ai=True | bonsai-27b-4k:latest  50.1 tok/s reload  0.00s | ['bonsai-27b-4k:latest@11434 4.5/4.5GB', 'murmur-editor-v2:latest@11434 1.8/1.8GB']
+#10 dictation  0.62s ai=True | bonsai-27b-4k:latest  50.1 tok/s reload  0.00s | ['bonsai-27b-4k:latest@11434 4.5/4.5GB', 'murmur-editor-v2:latest@11434 1.8/1.8GB']
+   text: Some can you send me the report by Thursday, and also check the budget numbers before the meeting.
+during generation: dictation 2.11s ai=True | bonsai-27b-4k:latest 34.8 tok/s
+SUMMARY {"user_model": "bonsai-27b-4k:latest", "baseline_tps": 50.3, "with_whisper_tps": 50.3, "after_dictation_tps_mean": 50.1, "after_dictation_tps_min": 49.8, "reloads": 0, "dictation_s_mean": 1.58, "ai_used": 10, "rounds": 10, "concurrent_tps": 34.8, "concurrent_dictation_s": 2.11, "llm_model": "murmur-editor-v2", "llm_url": "http://127.0.0.1:11434"}

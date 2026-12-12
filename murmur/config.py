@@ -1,0 +1,160 @@
+"""Settings storage. Everything lives in murmur/data/config.json (created on first run)."""
+import copy
+import json
+import os
+import threading
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+DATA = os.path.join(ROOT, "data")
+MODELS = os.path.join(DATA, "models")
+CONFIG_PATH = os.path.join(DATA, "config.json")
+HISTORY_PATH = os.path.join(DATA, "history.jsonl")
+LOG_PATH = os.path.join(DATA, "murmur.log")
+
+STYLES = ["neutral", "formal", "casual", "code", "prompt", "verbatim"]
+CONFIG_VERSION = 3
+
+DEFAULTS = {
+    # --- hotkeys (hold to talk; double-tap for hands-free; Esc cancels) ---
+    "hotkey_dictate": "ctrl+windows",
+    "hotkey_command": "ctrl+windows+alt",
+    "hotkey_paste_last": "ctrl+alt+shift+v",
+    "hotkey_cancel": "esc",
+    "tap_threshold": 0.30,        # presses shorter than this are "taps"
+    "double_tap_window": 0.45,    # two taps within this = hands-free mode
+    "max_record_seconds": 900,
+    # mouse side buttons: x1 = rear ("Back"), x2 = front ("Forward")
+    "mouse_buttons": True,
+    "mouse_dictate_button": "x1",   # click = start, click again = stop & insert
+    "mouse_enter_button": "x2",
+    "mouse_passthrough_fullscreen": True,   # in fullscreen games/videos the side buttons work as normal
+    "mouse_passthrough_apps": ["cs2.exe", "valorant.exe", "dota2.exe", "r5apex.exe", "fortniteclient-win64-shipping.exe",
+                               "overwatch.exe", "leagueoflegends.exe", "minecraft.exe", "javaw.exe"],     # click = Enter; while talking = stop, insert AND send
+
+    # --- speech recognition ---
+    "device": "auto",                         # auto | cuda | cpu
+    "whisper_model": "large-v3-turbo",        # used on GPU
+    "whisper_model_cpu": "small",             # used if GPU is unavailable
+    "compute_type_gpu": "int8_float16",       # ~0.9 GB VRAM (float16 = ~1.6 GB)
+    "language": "auto",                       # auto, or a code like "en", "ru"
+    "languages": [],                          # restrict auto-detect, e.g. ["en", "ru"]
+    "whisper_rescue": True,                   # retry very quiet/whispered audio without VAD
+    "microphone": None,                       # None = system default
+
+    # --- AI cleanup (local LLM through Ollama) ---
+    "llm_enabled": True,
+    "llm_url": "http://127.0.0.1:11435",          # Murmur's OWN Ollama server (never shared)
+    "user_ollama_url": "http://127.0.0.1:11434",  # your Ollama: only read, to stay out of its way
+    "llm_model": "murmur-editor-v3-15b",
+    "llm_keep_alive": "5m",       # AI model leaves VRAM after 5 idle minutes
+    "llm_guest_keep_alive": "60s",  # ...or after 1 minute while your own models are loaded
+    "llm_gpu_need_mb": 2600,      # editor uses the GPU only if this much VRAM is free, else CPU
+    "whisper_idle_unload_min": 30,  # speech model leaves the GPU after 30 idle minutes (0 = never)
+    "llm_preload_on_press": True, # start loading the AI the moment you press the hotkey
+    "llm_timeout": 12,
+
+    # --- formatting ---
+    "polish": "smart",             # smart = understands intent & rewrites clearly | light = minimal edits
+    "default_style": "neutral",
+    "remove_fillers": True,
+    "spoken_newlines": True,       # "new line" / "new paragraph"
+    "press_enter_phrases": ["press enter"],  # say at the end to auto-send
+    "add_trailing_space": True,
+
+    # per-app tone (process name -> style) and window-title keywords (for browsers)
+    "app_styles": {
+        "slack.exe": "casual", "discord.exe": "casual", "telegram.exe": "casual",
+        "whatsapp.exe": "casual", "signal.exe": "casual", "ms-teams.exe": "casual",
+        "teams.exe": "casual", "messenger.exe": "casual",
+        "outlook.exe": "formal", "olk.exe": "formal", "thunderbird.exe": "formal",
+        "winword.exe": "formal", "powerpnt.exe": "formal",
+        "code.exe": "code", "cursor.exe": "code", "windsurf.exe": "code",
+        "windowsterminal.exe": "code", "wt.exe": "code", "pycharm64.exe": "code",
+        "idea64.exe": "code", "devenv.exe": "code", "zed.exe": "code",
+        "chatgpt.exe": "prompt", "claude.exe": "prompt", "perplexity.exe": "prompt",
+    },
+    "title_styles": {
+        "gmail": "formal", "outlook": "formal", "linkedin": "formal",
+        "slack": "casual", "discord": "casual", "whatsapp": "casual",
+        "telegram": "casual", "messenger": "casual", "instagram": "casual",
+        "github": "code", "stack overflow": "code",
+        "chatgpt": "prompt", "claude": "prompt", "gemini": "prompt", "perplexity": "prompt",
+        "copilot": "prompt", "deepseek": "prompt", "grok": "prompt", "mistral": "prompt",
+    },
+
+    # --- personal vocabulary ---
+    "dictionary": ["Murmur", "Ollama", "Claude", "ChatGPT", "faster-whisper"],
+    "replacements": {},            # "misheard phrase": "correct phrase"
+    "snippets": {
+        "insert shrug": "¯\\_(ツ)_/¯",
+        "my sign off": "Best regards,\nYour Name",
+    },
+
+    # --- behaviour ---
+    "insert_method": "paste",      # paste | type
+    "restore_clipboard": True,
+    "sounds": True,
+    "show_idle_pill": True,
+    "popup_when_no_textbox": True,     # nowhere to type (desktop, a list had focus): show a Copy / Insert card
+    "mic_keep_warm_seconds": 60,       # keep the mic open this long after a dictation: next press is instant (-1 = always)
+    "mic_preroll_seconds": 0.3,        # with a warm mic, include this much audio from just before the press
+    "indicator_position": "bottom",   # bottom | top | left | right | bottom-left | bottom-right | top-left | top-right
+    "keep_history": True,
+    "start_with_windows": True,
+}
+
+
+class Config:
+    def __init__(self):
+        self._lock = threading.RLock()
+        os.makedirs(DATA, exist_ok=True)
+        os.makedirs(MODELS, exist_ok=True)
+        self.data = self._load()
+
+    def _load(self):
+        data = copy.deepcopy(DEFAULTS)
+        if os.path.exists(CONFIG_PATH):
+            try:
+                with open(CONFIG_PATH, "r", encoding="utf-8") as f:
+                    user = json.load(f)
+                data.update(user)
+                if user.get("config_version", 1) < 2:
+                    # v2: add the new AI-prompt app mappings without touching the user's own entries
+                    for key in ("app_styles", "title_styles"):
+                        merged = dict(DEFAULTS[key])
+                        merged.update(user.get(key) or {})
+                        data[key] = merged
+                if user.get("config_version", 1) < 3 and user.get("llm_url") in (None, "http://127.0.0.1:11434"):
+                    # v3: Murmur's editor moved to its own private Ollama server
+                    data["llm_url"] = DEFAULTS["llm_url"]
+            except Exception:
+                os.replace(CONFIG_PATH, CONFIG_PATH + ".broken")
+        data["config_version"] = CONFIG_VERSION
+        self._write(data)
+        return data
+
+    def _write(self, data):
+        tmp = CONFIG_PATH + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(data, f, indent=2, ensure_ascii=False)
+        os.replace(tmp, CONFIG_PATH)
+
+    def reload(self):
+        with self._lock:
+            self.data = self._load()
+
+    def save(self):
+        with self._lock:
+            self._write(self.data)
+
+    def get(self, key, default=None):
+        with self._lock:
+            return self.data.get(key, DEFAULTS.get(key, default))
+
+    def __getitem__(self, key):
+        return self.get(key)
+
+    def update(self, **kw):
+        with self._lock:
+            self.data.update(kw)
+            self._write(self.data)

@@ -1,0 +1,499 @@
+"""Murmur — local, unlimited voice dictation for Windows."""
+import logging
+import logging.handlers
+import os
+import queue
+import re
+import sys
+import threading
+import time
+import tkinter as tk
+
+from PIL import Image, ImageDraw, ImageTk
+
+from . import winapi
+from .config import DATA, LOG_PATH, Config
+
+log = logging.getLogger("murmur")
+
+
+def make_icon(size=64, color=(255, 77, 94)):
+    ss = 4
+    S = size * ss
+    im = Image.new("RGBA", (S, S), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+    d.ellipse([0, 0, S - 1, S - 1], fill=(24, 24, 30, 255))
+    bars = [0.35, 0.65, 1.0, 0.65, 0.35]
+    bw = S * 0.09
+    gap = S * 0.045
+    total = len(bars) * bw + (len(bars) - 1) * gap
+    x = (S - total) / 2
+    for b in bars:
+        h = S * 0.5 * b
+        d.rounded_rectangle([x, S / 2 - h / 2, x + bw, S / 2 + h / 2], radius=bw / 2, fill=color + (255,))
+        x += bw + gap
+    return im.resize((size, size), Image.LANCZOS)
+
+
+class Job:
+    def __init__(self, audio, mode, ctx, enter=False):
+        self.audio, self.mode, self.ctx, self.enter = audio, mode, ctx, enter
+
+
+class Controller:
+    def __init__(self, root, cfg):
+        from .audio import Recorder, Sounds
+        from .cleanup import Cleaner, LLM
+        from .history import History
+        from .hotkeys import HotkeyEngine
+        from .hub import Hub
+        from .mouse import MouseButtons
+        from .overlay import Overlay
+        from .popup import Popup
+        from .stt import Transcriber
+
+        self.root, self.cfg = root, cfg
+        self.uiq = queue.Queue()
+        self.overlay = Overlay(root, cfg)
+        self.overlay.on_click = self._indicator_click
+        self.popup = Popup(root, cfg, self)
+        self.stt = Transcriber(cfg)
+        self.llm = LLM(cfg)
+        self.cleaner = Cleaner(cfg, self.llm)
+        self.history = History(cfg)
+        self.sounds = Sounds(cfg)
+        self.recorder = Recorder(cfg, on_level=self.overlay.push_level, on_live=self._mic_live)
+        self.hotkeys = HotkeyEngine(cfg, self)
+        self.hub = Hub(self)
+        self.mouse = MouseButtons(self.hotkeys.mouse_events)
+        self.jobs = queue.Queue()
+        self.model_ready = threading.Event()
+        self.mode = "dictate"
+        self.rec_ctx = None
+        self.last_ctx = None
+        self.last_text = ""
+        self.busy = 0
+        self.cancel_gen = 0
+        self.tray = None
+        self._photo = None
+
+    # ------------------------------------------------------------------ plumbing
+    def ui(self, fn, *a, **kw):
+        self.uiq.put((fn, a, kw))
+
+    def _pump(self):
+        try:
+            while True:
+                fn, a, kw = self.uiq.get_nowait()
+                try:
+                    fn(*a, **kw)
+                except Exception:
+                    log.exception("ui call failed")
+        except queue.Empty:
+            pass
+        self.root.after(15, self._pump)
+
+    def tray_photo(self):
+        if self._photo is None:
+            self._photo = ImageTk.PhotoImage(make_icon(64))
+        return self._photo
+
+    def microphones(self):
+        from .audio import list_microphones
+        return list_microphones()
+
+    def start(self):
+        icon_path = os.path.join(DATA, "murmur.ico")
+        if not os.path.exists(icon_path):
+            make_icon(256).save(icon_path, sizes=[(16, 16), (32, 32), (48, 48), (64, 64), (256, 256)])
+        self.root.after(15, self._pump)
+        threading.Thread(target=self._load_models, daemon=True, name="loader").start()
+        threading.Thread(target=self._worker, daemon=True, name="worker").start()
+        threading.Thread(target=self._janitor, daemon=True, name="janitor").start()
+        self.hotkeys.start()
+        self._configure_mouse()
+        self.mouse.start()
+        self._start_tray()
+
+    def _load_models(self, only_stt=False):
+        self.model_ready.clear()
+        try:
+            self.stt.load(status=lambda m: self.ui(self.overlay.set_persistent, m))
+            self.model_ready.set()
+            self.ui(self.overlay.set_persistent, "")
+            self.ui(self.overlay.flash, f"Ready · hold {self.cfg.get('hotkey_dictate')} to talk", 3.5)
+        except Exception as e:
+            log.exception("model load failed")
+            self.ui(self.overlay.set_persistent, "")
+            self.ui(self.overlay.flash, f"Speech model failed: {e}"[:90], 8)
+            return
+        if only_stt or not self.cfg.get("llm_enabled", True):
+            return
+        # Only start the (tiny, idle) Ollama server here. The AI model itself is loaded into
+        # VRAM on demand when you press the hotkey, and unloaded again after llm_keep_alive.
+        if self.llm.ensure_server():
+            if not self.llm.has_model():
+                self.ui(self.overlay.flash, f"AI model {self.cfg.get('llm_model')} not downloaded – basic cleanup", 5)
+            else:
+                self.llm.warm_file_cache()
+        else:
+            log.info("Ollama not available; using rule-based cleanup")
+
+    def _configure_mouse(self):
+        on = bool(self.cfg.get("mouse_buttons", True)) and not self.hotkeys.paused
+        self.mouse.configure([self.cfg.get("mouse_dictate_button", "x1"),
+                              self.cfg.get("mouse_enter_button", "x2")], on)
+
+    def set_paused(self, paused):
+        self.hotkeys.paused = paused
+        self._configure_mouse()   # paused -> side buttons work as Back/Forward again
+        self.ui(self.overlay.flash, "Paused" if paused else "Listening", 1.5)
+
+    def settings_changed(self, reload_model=False):
+        self.hotkeys.reload()
+        self._configure_mouse()
+        self.ui(self.overlay.reposition)
+        if reload_model:
+            threading.Thread(target=self._load_models, kwargs={"only_stt": True}, daemon=True).start()
+        elif self.cfg.get("llm_enabled"):
+            threading.Thread(target=self.llm.ensure_server, daemon=True).start()
+        if self.tray:
+            self.tray.update_menu()
+
+    # ------------------------------------------------------------------ hotkey callbacks (hotkey thread)
+    def on_start(self, mode):
+        self.mode = mode
+        self.ui(self.overlay.set_state, "recording", mode, False)   # instant feedback; mic opens in parallel
+        self.rec_ctx = winapi.foreground()
+        self.recorder.start(on_fail=self._mic_failed)
+        if self.model_ready.is_set() and not self.stt.loaded:
+            # speech model was resting (idle): load it again while you speak
+            threading.Thread(target=self.stt.ensure_loaded, daemon=True, name="stt-reload").start()
+        if self.cfg.get("llm_enabled") and self.cfg.get("default_style") != "verbatim":
+            threading.Thread(target=self._prepare_llm, daemon=True, name="llm-prep").start()
+
+    def _mic_live(self):
+        """The microphone is really recording now (instant when it was still warm)."""
+        self.sounds.play("start")
+        self.ui(self.overlay.set_live, True)
+
+    def _mic_failed(self, e):
+        log.error("mic: %s", e)
+        self.sounds.play("error")
+        self.ui(self.overlay.set_state, "idle", None, False)
+        self.ui(self.overlay.flash, "Microphone unavailable – is another app or antivirus blocking it?", 5)
+
+    def _prepare_llm(self):
+        """While you speak: restart Murmur's AI server if it vanished, else preload the editor."""
+        if not self.llm.available(quick=True):
+            self.llm.revive()
+        elif self.cfg.get("llm_preload_on_press", True):
+            self.llm.preload()
+
+    def on_mode(self, mode):
+        self.mode = mode
+        self.ui(self.overlay.set_state, "recording", mode)
+
+    def on_handsfree(self):
+        self.ui(self.overlay.set_state, "recording", None, True)
+
+    def on_stop(self, enter=False):
+        if not self.recorder.active:
+            return
+        audio = self.recorder.stop()     # returns at once; the worker collects the audio
+        if audio is None:
+            return
+        self.sounds.play("stop")
+        self.busy += 1
+        self.ui(self.overlay.set_state, "processing", self.mode, False)
+        self.jobs.put(Job(audio, self.mode, self.rec_ctx, enter=enter))
+
+    def on_cancel(self, silent=False):
+        was = self.recorder.active
+        self.recorder.cancel()
+        if not silent:
+            self.cancel_gen += 1
+            self.sounds.play("cancel")
+            self.ui(self.overlay.set_state, "idle", None, False)
+            self.ui(self.overlay.flash, "Cancelled", 1.2)
+        elif was:
+            self.ui(self._idle_if_free)
+
+    def on_enter(self):
+        winapi.wait_modifiers_released()
+        winapi.press_enter()
+
+    # ------------------------------------------------------------------ indicator clicks (UI thread)
+    def _indicator_click(self, button):
+        if button == "right":
+            self._position_menu()
+            return
+        st = self.overlay.state
+        if st == "recording":
+            # same as pressing the dictate button again: finish and insert
+            self.hotkeys.mouse_events.put_nowait(self.cfg.get("mouse_dictate_button", "x1"))
+        elif st == "idle":
+            if self.popup.visible:
+                self.popup.hide()
+            elif self.last_text.strip() or self._last_from_history():
+                self.popup.show(self.last_text or self._last_from_history(), "last")
+            else:
+                self.overlay.flash("Nothing dictated yet", 1.5)
+
+    def _last_from_history(self):
+        try:
+            items = self.history.all()
+            return (items[-1].get("text") or "") if items else ""
+        except Exception:
+            return ""
+
+    POSITIONS = [("Bottom", "bottom"), ("Top", "top"), ("Left", "left"), ("Right", "right")]
+    CORNERS = [("Bottom left", "bottom-left"), ("Bottom right", "bottom-right"),
+               ("Top left", "top-left"), ("Top right", "top-right")]
+
+    def set_indicator_position(self, pos):
+        self.cfg.update(indicator_position=pos)
+        self.overlay.reposition()
+        self.overlay.flash("Indicator here", 1.2)
+
+    def _position_menu(self):
+        cur = self.cfg.get("indicator_position", "bottom")
+        m = tk.Menu(self.root, tearoff=0)
+        m.add_command(label="Show last dictation", command=lambda: self._indicator_click("left"))
+        m.add_separator()
+        var = tk.StringVar(value=cur)
+        for label, pos in self.POSITIONS:
+            m.add_radiobutton(label=label, value=pos, variable=var, command=lambda p=pos: self.set_indicator_position(p))
+        corners = tk.Menu(m, tearoff=0)
+        for label, pos in self.CORNERS:
+            corners.add_radiobutton(label=label, value=pos, variable=var,
+                                    command=lambda p=pos: self.set_indicator_position(p))
+        m.add_cascade(label="Corners", menu=corners)
+        m.add_separator()
+        m.add_command(label="Open Hub", command=self.hub.show)
+        pt = winapi.cursor_pos()
+        try:
+            m.tk_popup(pt[0], pt[1])
+        finally:
+            m.grab_release()
+
+    def insert_later(self, text):
+        """Popup's Insert button: type the text into whatever has focus now."""
+        if self.cfg.get("add_trailing_space", True) and not text.endswith((" ", "\n")):
+            text += " "
+
+        def _go():
+            time.sleep(0.05)
+            winapi.wait_modifiers_released()
+            self._insert(text)
+        threading.Thread(target=_go, daemon=True).start()
+
+    def on_paste_last(self):
+        if self.last_text:
+            winapi.wait_modifiers_released()
+            self._insert(self.last_text)
+
+    # ------------------------------------------------------------------ resources
+    def _janitor(self):
+        """Give GPU memory back when Murmur isn't being used, so the user's own models get it."""
+        from . import gpu
+        gpu.free_mb()   # first NVML call is slow (~1 s): do it now, not at the first hotkey press
+        try:
+            winapi.text_target()   # warm up UI Automation (first call ~60 ms)
+        except Exception:
+            log.exception("uia warm-up")
+        while True:
+            time.sleep(30)
+            try:
+                mins = float(self.cfg.get("whisper_idle_unload_min", 30) or 0)
+                if mins > 0 and self.stt.loaded and self.stt.device == "cuda" and not self.recorder.active \
+                        and self.busy == 0 and time.time() - self.stt.last_used > mins * 60:
+                    self.stt.unload()
+            except Exception:
+                log.exception("janitor")
+
+    # ------------------------------------------------------------------ processing
+    def _idle_if_free(self):
+        if not self.recorder.active:
+            self.overlay.set_state("processing" if self.busy > 0 else "idle", None, False)
+
+    def _worker(self):
+        while True:
+            job = self.jobs.get()
+            gen = self.cancel_gen
+            try:
+                self._process(job, gen)
+            except Exception as e:
+                log.exception("processing failed")
+                self.sounds.play("error")
+                self.ui(self.overlay.flash, f"Error: {e}"[:90], 4)
+            finally:
+                self.busy -= 1
+                self.ui(self._idle_if_free)
+
+    def _insert(self, text, keep_clipboard=False):
+        if self.cfg.get("insert_method") == "type":
+            winapi.type_unicode(text)
+            if keep_clipboard:
+                winapi.set_clipboard_text(text.strip(), private=False)
+        else:
+            winapi.paste_text(text, restore=self.cfg.get("restore_clipboard", True) and not keep_clipboard)
+
+    def _process(self, job, gen):
+        audio = job.audio.audio()
+        dur = len(audio) / 16000
+        if dur < 0.3:
+            return
+        selection = ""
+        if job.mode == "command":
+            winapi.wait_modifiers_released()
+            selection = winapi.get_selection()
+
+        if not self.model_ready.is_set():
+            self.ui(self.overlay.set_persistent, "Waiting for speech model…")
+            self.model_ready.wait()
+        t0 = time.time()
+        raw, info = self.stt.transcribe(audio, hotwords=self.cleaner.hotwords())
+        if gen != self.cancel_gen:
+            return
+        if not raw.strip():
+            self.ui(self.overlay.flash, "No speech detected", 1.5)
+            return
+
+        entry = dict(mode=job.mode, app=(job.ctx or {}).get("app", ""), raw=raw,
+                     duration=round(dur, 2), language=info.get("language"),
+                     stt_seconds=info.get("stt_seconds"))
+        enter = False
+        if job.mode == "command":
+            text = self.cleaner.command(raw, selection).strip()
+            entry["style"] = "command"
+            entry["selection_chars"] = len(selection)
+        else:
+            text, cinfo = self.cleaner.process(raw, job.ctx)
+            enter = cinfo.get("enter", False) or job.enter
+            entry["style"] = cinfo["style"]
+            entry["llm_seconds"] = cinfo.get("llm_seconds", 0)
+            if text and self.cfg.get("add_trailing_space", True) and not enter and not text.endswith(("\n", " ")):
+                text += " "
+        if gen != self.cancel_gen:
+            return
+        if not text.strip() and not enter:
+            self.ui(self.overlay.flash, "Nothing to insert", 1.5)
+            return
+
+        winapi.wait_modifiers_released()
+        target = winapi.text_target() if self.cfg.get("popup_when_no_textbox", True) else "unknown"
+        no_box = target == "no" and bool(text.strip())
+        # always type it (a wrong guess must never cost words); if there seems to be no text box,
+        # also keep it on the clipboard and show the Copy / Insert card
+        if text:
+            self._insert(text, keep_clipboard=no_box)
+        if enter and not no_box:
+            time.sleep(0.08)
+            winapi.press_enter()
+        if no_box:
+            log.info("No text box found (%s) – showing the card", winapi.text_target_info())
+            self.ui(self.popup.show, text, "not_typed")
+            entry["no_textbox"] = True
+        self.last_text = text
+        self.last_ctx = job.ctx
+        entry.update(text=text.strip(), words=len(re.findall(r"\w+", text)),
+                     total_seconds=round(time.time() - t0, 2))
+        self.history.add(**entry)
+        log.info("%s | %.1fs audio | %.2fs total | %s", job.mode, dur, time.time() - t0, entry.get("style"))
+
+    # ------------------------------------------------------------------ tray
+    def _start_tray(self):
+        import pystray
+        ctl = self
+
+        def toggle_pause(icon, item):
+            ctl.set_paused(not ctl.hotkeys.paused)
+
+        def toggle_ai(icon, item):
+            ctl.cfg.update(llm_enabled=not ctl.cfg.get("llm_enabled"))
+            ctl.settings_changed()
+
+        def set_style(name):
+            def _f(icon, item):
+                ctl.cfg.update(default_style=name)
+            return _f
+
+        menu = pystray.Menu(
+            pystray.MenuItem("Open Hub", lambda i, it: ctl.ui(ctl.hub.show), default=True),
+            pystray.MenuItem("Paste last transcript", lambda i, it: threading.Thread(
+                target=ctl.on_paste_last, daemon=True).start()),
+            pystray.Menu.SEPARATOR,
+            pystray.MenuItem("AI cleanup", toggle_ai, checked=lambda it: bool(ctl.cfg.get("llm_enabled"))),
+            pystray.MenuItem("Default style", pystray.Menu(*[
+                pystray.MenuItem(s, set_style(s), radio=True,
+                                 checked=(lambda s: lambda it: ctl.cfg.get("default_style") == s)(s))
+                for s in ("neutral", "formal", "casual", "code", "prompt", "verbatim")])),
+            pystray.MenuItem("Smart rewrite (understands what you mean)",
+                             lambda i, it: ctl.cfg.update(polish="light" if ctl.cfg.get("polish") == "smart" else "smart"),
+                             checked=lambda it: ctl.cfg.get("polish", "smart") == "smart"),
+            pystray.MenuItem("Indicator position", pystray.Menu(*[
+                pystray.MenuItem(pos, (lambda pos: lambda i, it: (ctl.cfg.update(indicator_position=pos),
+                                                               ctl.ui(ctl.overlay.reposition),
+                                                               ctl.ui(ctl.overlay.flash, "Indicator here", 1.5)))(pos),
+                                 radio=True,
+                                 checked=(lambda pos: lambda it: ctl.cfg.get("indicator_position") == pos)(pos))
+                for pos in ("bottom", "top", "left", "right", "bottom-left", "bottom-right", "top-left", "top-right")])),
+            pystray.MenuItem("Pause (hotkeys + mouse buttons)", toggle_pause, checked=lambda it: ctl.hotkeys.paused),
+            pystray.Menu.SEPARATOR,
+            pystray.MenuItem("Open data folder", lambda i, it: os.startfile(DATA)),
+            pystray.MenuItem("Quit Murmur", lambda i, it: ctl.quit()),
+        )
+        self.tray = pystray.Icon("Murmur", make_icon(64), "Murmur — voice dictation", menu)
+        self.tray.run_detached()
+
+    def quit(self):
+        try:
+            self.llm.stop_server()
+            self.mouse.stop()
+            self.recorder.shutdown()
+            if self.tray:
+                self.tray.stop()
+        finally:
+            self.ui(self.root.destroy)
+            threading.Timer(1.5, lambda: os._exit(0)).start()
+
+
+def setup_logging():
+    os.makedirs(DATA, exist_ok=True)
+    h = logging.handlers.RotatingFileHandler(LOG_PATH, maxBytes=1_000_000, backupCount=2, encoding="utf-8")
+    h.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(name)s: %(message)s"))
+    root = logging.getLogger()
+    root.setLevel(logging.INFO)
+    root.addHandler(h)
+    if sys.stdout is not None:
+        root.addHandler(logging.StreamHandler(sys.stdout))
+
+
+def main():
+    setup_logging()
+    mutex = winapi.single_instance()
+    if mutex is None:
+        log.info("Murmur is already running")
+        return
+    winapi.set_dpi_aware()
+    cfg = Config()
+    def _startup():
+        try:
+            from . import startup
+            startup.set_enabled(bool(cfg.get("start_with_windows", True)))
+        except Exception:
+            log.exception("startup shortcut")
+    threading.Thread(target=_startup, daemon=True).start()
+    root = tk.Tk()
+    root.withdraw()
+    ctl = Controller(root, cfg)
+    ctl.start()
+    if "--hub" in sys.argv:
+        root.after(500, ctl.hub.show)
+    log.info("Murmur started")
+    root.mainloop()
+
+
+if __name__ == "__main__":
+    main()
