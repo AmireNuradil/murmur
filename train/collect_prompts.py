@@ -25,7 +25,9 @@ BLOCK_WORDS = re.compile(
     r"(?i)\b(nsfw|sex\w*|erotic\w*|porn\w*|nude|naked|fetish\w*|rape|incest|kill (myself|yourself)|suicide|"
     r"jailbreak|DAN|developer mode|roleplay|role-play|role play|midjourney|prompt generator|stable diffusion|"
     r"as an ai language model|ignore (all|previous)|continue|"
-    r"секс\w*|эрот\w*|порн\w*|голая|голый|суицид|ролев\w*)\b")
+    r"секс\w*|эрот\w*|порн\w*|голая|голый|суицид|ролев\w*)\b"
+    r"|\b(marr\w*|wed\w*|date\w*|kiss\w*|love\w*|pregnan\w*|breed\w*)\b.{0,60}\b(dog|horse|animal|creature|monster|beast)s?\b"
+    r"|\b(bestial\w*|zoophil\w*|gore|torture\w*|fanfic\w*|lewd|seduc\w*|feet|underage|loli\w*|anime scene|scene where)\b")
 PHONE = re.compile(r"\+?\d[\d\s()-]{8,}\d")
 
 

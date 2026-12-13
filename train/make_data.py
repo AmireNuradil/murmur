@@ -255,19 +255,32 @@ def build(val_share=0.15):
             r = random.random()
             noisy = meta_noise(spoken, ru) if r < 0.45 else messify(spoken, 0.5) if r < 0.8 else meta_noise(messify(spoken, 0.4), ru)
             add(part, "prompt", clean, noisy)
-    # data v6: thousands of real prompts people wrote to AI assistants (collect_prompts.py), spoken back
-    # messily; the model learns to recover the full written prompt from rambling speech on every topic
-    web = os.path.join(OUT, "web_prompts.jsonl")
-    if os.path.exists(web):
-        for line in open(web, encoding="utf-8"):
-            r = json.loads(line)
-            clean = r["text"].strip()
+    # data v7: real prompts people wrote to AI assistants (collect_prompts.py), each re-SPOKEN by a teacher
+    # model as a person would dictate it (gen_spoken.py: rambling, reordered, repeated, self-corrected,
+    # nothing added or lost). Data v6 used synthetic messify() noise instead and taught "copy the input".
+    # data v8: targets proofread by the teacher (polish_targets.py) - v7 learned the typos of typed prompts
+    spoken_file = os.path.join(OUT, "web_spoken_polished.jsonl")
+    if not os.path.exists(spoken_file):
+        spoken_file = os.path.join(OUT, "web_spoken.jsonl")
+    if os.path.exists(spoken_file):
+        import collect_prompts as C
+        sloppy = re.compile(r"(?<![\w'])i(?![\w'])|\b(dont|cant|wont|didnt|doesnt|isnt|im|ive|youre|thats|whats|theres)\b|"
+                            r"\b(u|ur|pls|plz|thx)\b|\s[,.?!]|[,.?!](?=[A-Za-zА-Яа-я])")
+        web = [json.loads(l) for l in open(spoken_file, encoding="utf-8")]
+        for r in web:
+            if r.get("polished"):
+                r["text"] = r["polished"]
+        web = [r for r in web if not C.BLOCK_WORDS.search(r["text"]) and not sloppy.search(r["text"])]
+        random.Random(4).shuffle(web)
+        for r in web[:int(os.environ.get("WEB_MAX", 2600))]:
+            spoken = r["spoken"]
+            if random.random() < 0.5:          # Whisper-like: capitals and sentence punctuation
+                spoken = re.sub(r"\bi\b", "I", spoken)
+                spoken = spoken[:1].upper() + spoken[1:]
+                if spoken[-1] not in ".?!":
+                    spoken += "?" if r["text"].rstrip().endswith("?") else "."
             part = "val" if pick.random() < 0.04 else "train"
-            ru = r["lang"] == "ru"
-            spoken = messify(clean, random.choice([0.6, 0.9, 1.2]))
-            if random.random() < 0.45:
-                spoken = meta_noise(spoken, ru)
-            add(part, "prompt", clean, spoken)
+            add(part, "prompt", r["text"].strip(), spoken)
     # long rambles: 3-6 sentences of one style/language in one breath (the user's real dictations are like this)
     # (not for prompts: gluing unrelated prompts together would teach the wrong shape)
     for style, items, _ in groups:

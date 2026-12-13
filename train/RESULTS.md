@@ -114,3 +114,16 @@ Lessons:
 - Safety net added to Murmur (`cleanup.kept_share`, `min_kept_share` 0.6): an edit that keeps less
   than 60% of the spoken content words is redone in sentence pieces, else the words are typed with
   only fillers removed. Correct edits on all exams keep >= 67%.
+
+## v7 and v8: teacher-spoken web prompts (2026-12-13)
+
+| model | data | UNSEEN | REAL | PROMPT | RU | words kept (worst) |
+|---|---|---|---|---|---|---|
+| v3-15b | v3 | 92.7 | 73.0 | 75.2 | 85.1 | 92.0% (50%) |
+| v7-15b | + 3414 web prompts re-spoken by qwen3.5:9b (gen_spoken.py) | 92.1 | 66.2 | 76.4 | 81.4 | 88.3% (50%) |
+| v8-15b | as v7, targets proofread by the teacher (polish_targets.py), 2600 web rows | 91.9 | 67.7 | 73.1 | 83.6 | 86.5% (20%) |
+
+- v7 copied the typos of typed prompts (lowercase i, dont, misspellings); v8 fixed that but still lost.
+- Real web prompts are short typed questions; the user's dictations are long spoken thinking. Training
+  toward short targets teaches the small model to shorten, which loses meaning. Four retrains (v5-v8)
+  did not beat v3, so v3 stays, protected by the kept-share safety check.
