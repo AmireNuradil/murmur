@@ -32,12 +32,14 @@ class HotkeyEngine(threading.Thread):
             self.k_cmd = winapi.parse_hotkey(self.cfg.get("hotkey_command"))
             self.k_paste = winapi.parse_hotkey(self.cfg.get("hotkey_paste_last"))
             self.k_cancel = winapi.parse_hotkey(self.cfg.get("hotkey_cancel"))
+            self.k_mode = winapi.parse_hotkey(self.cfg.get("hotkey_mode_toggle") or "ctrl+alt+m")
         except ValueError as e:
             log.error("%s – falling back to defaults", e)
             self.k_dict = winapi.parse_hotkey("ctrl+windows")
             self.k_cmd = winapi.parse_hotkey("ctrl+windows+alt")
             self.k_paste = winapi.parse_hotkey("ctrl+alt+shift+v")
             self.k_cancel = winapi.parse_hotkey("esc")
+            self.k_mode = winapi.parse_hotkey("ctrl+alt+m")
 
     @staticmethod
     def _needs_dummy(keys):
@@ -52,6 +54,7 @@ class HotkeyEngine(threading.Thread):
         last_tap = 0.0
         armed = False          # hands-free: keys released once, waiting for the stop press
         paste_prev = False
+        mode_prev = False
         cancel_prev = False
         fg_next = 0.0
         while True:
@@ -78,6 +81,10 @@ class HotkeyEngine(threading.Thread):
                 if p_dn and not paste_prev and state == IDLE:
                     threading.Thread(target=self.ctl.on_paste_last, daemon=True).start()
                 paste_prev = p_dn
+                m_dn = winapi.combo_down(self.k_mode)
+                if m_dn and not mode_prev and state == IDLE:
+                    self.ctl.toggle_mode()
+                mode_prev = m_dn
 
                 # ---- mouse side buttons: one toggles dictation, the other is Enter
                 try:

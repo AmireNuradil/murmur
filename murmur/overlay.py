@@ -89,6 +89,7 @@ BORDER = (255, 255, 255, 30)
 WHITE = (245, 245, 247)
 ACCENT = {"dictate": (245, 245, 247), "command": (196, 181, 253), "handsfree": (245, 245, 247)}
 RED = (255, 69, 58)
+EVERYDAY = (125, 196, 255)   # Everyday mode tint (waveform + idle marker); Prompt mode stays white
 
 
 def _font(size, bold=False):
@@ -197,6 +198,9 @@ class Overlay:
     # ------------------------------------------------------------------ public API (UI thread)
     def push_level(self, rms):  # audio thread
         self.levels.append(rms)
+
+    def set_dirty(self):
+        self._dirty = True
 
     def set_live(self, live=True):
         self.live = live
@@ -360,8 +364,12 @@ class Overlay:
         # pill body at 2x for crisp anti-aliasing
         body = Image.new("RGBA", (w * S, h * S), (0, 0, 0, 0))
         d = ImageDraw.Draw(body)
-        d.rounded_rectangle([0, 0, w * S - 1, h * S - 1], radius=r * S, fill=BG + (int(235 * alpha),),
-                            outline=(255, 255, 255, int(28 * alpha)), width=max(1, int(1 * s * S)))
+        idle_marker = self.state == "idle" and not self._text()
+        everyday = self.cfg.get("dictation_mode", "prompt") == "everyday"
+        fill = ((EVERYDAY if everyday else WHITE) if idle_marker else BG) + (int(235 * alpha),)
+        d.rounded_rectangle([0, 0, w * S - 1, h * S - 1], radius=r * S, fill=fill,
+                            outline=((0, 0, 0, int(90 * alpha)) if idle_marker else (255, 255, 255, int(28 * alpha))),
+                            width=max(1, int(1 * s * S)))   # dark edge keeps the light marker visible on white pages
         cx, cy = w * S / 2, h * S / 2
         content_a = max(0.0, min(1.0, (self.h.v - 14) / 16)) * alpha  # fade content in as it grows
 
@@ -396,6 +404,8 @@ class Overlay:
         bw = 2.6 * s * S
         maxh = H2 - 14 * s * S
         color = ACCENT.get(self.mode, WHITE)
+        if self.mode == "dictate" and self.cfg.get("dictation_mode", "prompt") == "everyday":
+            color = EVERYDAY
         for i in range(n):
             # centre-weighted envelope + gentle per-bar motion so it feels alive, not random
             u = (i - (n - 1) / 2) / ((n - 1) / 2)

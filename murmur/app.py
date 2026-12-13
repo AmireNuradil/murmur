@@ -247,6 +247,17 @@ class Controller:
         except Exception:
             return ""
 
+    def toggle_mode(self, mode=None):
+        """Prompt mode <-> Everyday mode (hotkey, tray, right-click on the indicator)."""
+        cur = self.cfg.get("dictation_mode", "prompt")
+        mode = mode or ("everyday" if cur == "prompt" else "prompt")
+        self.cfg.update(dictation_mode=mode)
+        self.ui(self.overlay.flash, "Prompt mode (white)" if mode == "prompt" else "Everyday mode (blue)", 1.6)
+        self.ui(self.overlay.set_dirty)
+        log.info("Mode: %s", mode)
+        if self.tray:
+            self.tray.update_menu()
+
     POSITIONS = [("Bottom", "bottom"), ("Top", "top"), ("Left", "left"), ("Right", "right")]
     CORNERS = [("Bottom left", "bottom-left"), ("Bottom right", "bottom-right"),
                ("Top left", "top-left"), ("Top right", "top-right")]
@@ -259,6 +270,12 @@ class Controller:
     def _position_menu(self):
         cur = self.cfg.get("indicator_position", "bottom")
         m = tk.Menu(self.root, tearoff=0)
+        mvar = tk.StringVar(value=self.cfg.get("dictation_mode", "prompt"))
+        m.add_radiobutton(label="Prompt mode — white  (speech → clear AI prompt)", value="prompt", variable=mvar,
+                          command=lambda: self.toggle_mode("prompt"))
+        m.add_radiobutton(label="Everyday mode — blue  (messages, emails, notes)", value="everyday", variable=mvar,
+                          command=lambda: self.toggle_mode("everyday"))
+        m.add_separator()
         m.add_command(label="Show last dictation", command=lambda: self._indicator_click("left"))
         m.add_separator()
         var = tk.StringVar(value=cur)
@@ -421,6 +438,11 @@ class Controller:
 
         menu = pystray.Menu(
             pystray.MenuItem("Open Hub", lambda i, it: ctl.ui(ctl.hub.show), default=True),
+            pystray.MenuItem("Prompt mode (white)", lambda i, it: ctl.toggle_mode("prompt"), radio=True,
+                             checked=lambda it: ctl.cfg.get("dictation_mode", "prompt") == "prompt"),
+            pystray.MenuItem("Everyday mode (blue)", lambda i, it: ctl.toggle_mode("everyday"), radio=True,
+                             checked=lambda it: ctl.cfg.get("dictation_mode", "prompt") == "everyday"),
+            pystray.Menu.SEPARATOR,
             pystray.MenuItem("Paste last transcript", lambda i, it: threading.Thread(
                 target=ctl.on_paste_last, daemon=True).start()),
             pystray.Menu.SEPARATOR,

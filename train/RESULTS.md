@@ -97,3 +97,20 @@ Findings:
 - Soup of the two taught students = best word-keeping ever, but one rare loop (caught by the length guard,
   raw text typed) and one number error on a real dictation ("165-170 fps" -> "1 frame per second").
 - Murmur keeps v3-15b. Candidate light model: murmur-editor-s05v4-soup-taught.
+
+## Prompt mode: v5 and v6 (2026-12-12/13)
+
+| model | data | UNSEEN | REAL | PROMPT | RU | words kept (worst) | verdict |
+|---|---|---|---|---|---|---|---|
+| v3-15b | v3 | 92.7 | 73.0 | 75.2 | 85.1 | 92.8% (50%) | **kept in Murmur** |
+| v5-15b | v5: +59 hand-written prompt pairs | 93.8 | 64.7 | 75.6 | 86.9 | 84.2% (17%) | rejected: over-shortens, once flipped the meaning |
+| v6-15b | v6: v5 + 6000 web prompts (oasst2, WildChat), messified | 91.3 | 72.1 | 76.1 | 87.4 | 97.5% (83%) | rejected: barely edits (run-ons, fillers left) |
+
+Lessons:
+- Short, aggressive targets teach a 1.5B model to summarise -> lost meaning.
+- Web prompts with synthetic `messify()` noise teach "remove a filler and copy" -> almost no editing.
+  Better next step: have a strong teacher turn each web prompt into realistic *spoken* rambling
+  (reordered, repeated, self-corrected), so input and target differ the way real speech does.
+- Safety net added to Murmur (`cleanup.kept_share`, `min_kept_share` 0.6): an edit that keeps less
+  than 60% of the spoken content words is redone in sentence pieces, else the words are typed with
+  only fillers removed. Correct edits on all exams keep >= 67%.

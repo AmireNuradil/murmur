@@ -24,6 +24,7 @@ try:
 except ImportError:
     REAL = []
 from ru_exam import RU_EXAM  # noqa: E402
+from prompt_exam import PROMPT_EXAM  # noqa: E402
 USER_DICT = ["Murmur", "Ollama", "Claude", "ChatGPT", "faster-whisper"]   # the user's real dictionary
 SETS = {
     "UNSEEN (new texts, fair test)": [{"messages": [None, {"content": f"style: {st}\ntranscript: {raw}"}, {"content": ref}]}
@@ -31,6 +32,8 @@ SETS = {
     **({} if not REAL else {"REAL (your own dictations)": [{"messages": [None, {"content": f"style: {st}\nterms: {', '.join(USER_DICT)}\ntranscript: {raw}"},
                                                  {"content": ref}]} for st, raw, ref in REAL]}),
 }
+SETS["PROMPT MODE (new, fair test)"] = [{"messages": [None, {"content": f"style: prompt\ntranscript: {raw}"}, {"content": ref}]}
+                                       for raw, ref in PROMPT_EXAM]
 SETS["RUSSIAN (new, fair test)"] = [{"messages": [None, {"content": f"style: {st}\ntranscript: {raw}"}, {"content": ref}]}
                                     for st, raw, ref in RU_EXAM]
 

@@ -155,6 +155,42 @@ def _overlap(out, src):
     return 1.0 if not o else sum(1 for w in o if w in s) / len(o)
 
 
+_KEEP_SKIP = set((
+    "like actually literally basically just really kind sort mean know gonna wanna okay yeah well um uh think "
+    "guess maybe honestly anyway thing things stuff something "
+    "zero one two three four five six seven eight nine eleven twelve thirteen fourteen fifteen sixteen seventeen "
+    "eighteen nineteen twenty thirty forty fifty sixty seventy eighty ninety hundred thousand million billion "
+    "first second third fourth fifth sixth seventh eighth ninth tenth twentieth thirtieth percent dollars "
+    "это вот типа короче как бы просто значит слушай вообще кстати честно ноль один одна два две три четыре пять "
+    "шесть семь восемь девять десять двадцать тридцать сорок пятьдесят шестьдесят семьдесят восемьдесят девяносто "
+    "сто двести триста пятьсот тысяча тысячи тысяч миллион процентов рублей долларов").split())
+
+
+def _content(t):
+    return [w[:5] for w in re.findall(r"\w+", t.lower()) if len(w) > 3 and w not in _KEEP_SKIP and not w.isdigit()]
+
+
+def kept_share(out, src):
+    """Share of the speaker's content words (stemmed, fillers and number words ignored) that are
+    still in the edit. Correct edits on every exam keep >= 0.67; edits that drop or flip the
+    meaning measured 0.17-0.48."""
+    o, r = set(_content(out)), _content(src)
+    return 1.0 if not r else sum(w in o for w in r) / len(r)
+
+
+def _chunks(text, max_words=45):
+    """Split a long transcript at sentence ends into pieces of about max_words words."""
+    sents = [x for x in re.split(r"(?<=[.!?…])\s+", text.strip()) if x]
+    out, cur = [], []
+    for x in sents:
+        if cur and _word_count(" ".join(cur + [x])) > max_words:
+            out.append(" ".join(cur)); cur = []
+        cur.append(x)
+    if cur:
+        out.append(" ".join(cur))
+    return out
+
+
 # ---------------------------------------------------------------------------- LLM
 
 class LLM:
@@ -363,6 +399,12 @@ class Cleaner:
 
     # --- helpers -------------------------------------------------------------
     def style_for(self, ctx):
+        if self.cfg.get("dictation_mode", "prompt") == "prompt":
+            return "prompt"
+        st = self._app_style(ctx)
+        return "neutral" if st == "prompt" else st      # everyday mode never writes prompts
+
+    def _app_style(self, ctx):
         app = (ctx or {}).get("app", "")
         title = ((ctx or {}).get("title") or "").lower()
         styles = self.cfg.get("app_styles") or {}
@@ -442,9 +484,28 @@ class Cleaner:
         return (self.cfg.get("llm_model") or "").startswith("murmur-editor")
 
     def _llm_clean(self, text, style):
-        if self._finetuned():
-            return self._llm_clean_finetuned(text, style)
-        return self._llm_clean_prompted(text, style)
+        """Edit with the model, then make sure the edit still says everything that was said.
+        A long dictation that lost too much is edited again in short pieces (a small model keeps
+        more per piece); if that also loses meaning the caller types the words with only the
+        fillers removed."""
+        clean = self._llm_clean_finetuned if self._finetuned() else self._llm_clean_prompted
+        out = clean(text, style)
+        need = float(self.cfg.get("min_kept_share", 0.6))
+        if len(_content(text)) < 10 or kept_share(out, text) >= need:
+            return out
+        log.info("Edit kept only %.0f%% of the spoken words – editing in pieces", kept_share(out, text) * 100)
+        parts = _chunks(text)
+        if len(parts) > 1:
+            done = []
+            for part in parts:
+                try:
+                    done.append(clean(part, style) if _word_count(part) >= 2 else part)
+                except Exception:
+                    done.append(self.rules(part, style))
+            joined = "\n\n".join(done) if style == "prompt" and any("\n" in d for d in done) else " ".join(done)
+            if kept_share(joined, text) >= need:
+                return joined
+        raise ValueError(f"edit dropped meaning (kept {kept_share(out, text):.0%} of the spoken words)")
 
     def _llm_clean_finetuned(self, text, style):
         """Our own trained editor: short fixed format, no few-shot examples -> much less to process."""

@@ -56,6 +56,10 @@ DEFAULTS = {
     # --- formatting ---
     "polish": "smart",             # smart = understands intent & rewrites clearly | light = minimal edits
     "default_style": "neutral",
+    # prompt  = everything you say becomes a clear prompt for an AI (Murmur's main job)
+    # everyday = normal dictation with per-app tone (casual / formal / code), never rewritten as a prompt
+    "dictation_mode": "prompt",
+    "hotkey_mode_toggle": "ctrl+alt+m",
     "remove_fillers": True,
     "spoken_newlines": True,       # "new line" / "new paragraph"
     "press_enter_phrases": ["press enter"],  # say at the end to auto-send

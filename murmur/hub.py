@@ -398,6 +398,10 @@ class Hub:
         entry("polish", "Editing", values=["smart", "light"], width=10,
               hint="smart = understands what you mean and writes it clearly · light = minimal edits")
         entry("llm_model", "Ollama model", hint="murmur-editor-v3-15b (trained for Murmur, fast) · murmur-editor-s05v4-soup-taught (lightest)")
+        section("Mode")
+        entry("dictation_mode", "Mode", values=["prompt", "everyday"], width=10,
+              hint="prompt = speech becomes a clear AI prompt · everyday = normal dictation")
+        entry("hotkey_mode_toggle", "Switch mode hotkey", width=14, hint="also: right-click the indicator, or the tray menu")
         section("Behaviour")
         entry("insert_method", "Insert text by", values=["paste", "type"], hint="use 'type' if an app blocks paste")
         check("remove_fillers", "Remove um / uh (basic mode)")

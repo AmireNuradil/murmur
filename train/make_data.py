@@ -11,6 +11,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import seeds as S
 import seeds_ru as R
+import seeds_prompt as P
 # data v4: more Russian (the 0.5B model switched languages mid-sentence)
 S.NEUTRAL_RU = S.NEUTRAL_RU + R.NEUTRAL_RU
 S.CASUAL_RU = S.CASUAL_RU + R.CASUAL_RU
@@ -160,6 +161,21 @@ def templated():
 USER_TERMS = ["Murmur", "Ollama", "Claude", "ChatGPT", "faster-whisper", "Bonsai", "Wispr Flow", "CS2"]
 RAMBLE_EN = ["you know", "I mean", "like", "right", "okay", "so yeah", "kind of", "basically"]
 RAMBLE_RU = ["ну", "типа", "короче", "в общем", "как бы", "вот", "понимаешь"]
+# talk-to-self that real spoken prompts are full of; prompt mode drops all of it
+META_EN = ["I think you understand", "you know what I mean", "to be honest", "like literally", "okay?", "brother",
+           "I don't know how to explain it but", "I mean like", "you get it", "right?", "genuinely", "for instance like"]
+META_RU = ["понимаешь", "если честно", "ну вот", "как бы", "слушай", "я не знаю как объяснить но", "короче говоря",
+           "ну ты понял", "да?", "реально"]
+
+
+def meta_noise(t, ru):
+    """Sprinkle the speaker's talk-to-self into a spoken prompt (1-3 times), sometimes repeating a phrase."""
+    w = t.split()
+    for _ in range(random.randint(1, 3)):
+        i = random.randint(0, len(w))
+        w.insert(i, random.choice(META_RU if ru else META_EN))
+    t = " ".join(w)
+    return repeat_chunk(t) if random.random() < 0.5 else t
 
 
 def repeat_chunk(t):
@@ -230,8 +246,33 @@ def build(val_share=0.15):
         part = split(clean)
         for _ in range(variants(part, 6, 1)):
             add(part, style, clean, messify(spoken, 0.5))
+    # data v5: real spoken prompts -> well-ordered prompts (PROMPT_STYLE.md)
+    for spoken, clean in P.PROMPT_EN + P.PROMPT_RU:
+        part = split(clean)
+        ru = is_ru(clean)
+        add(part, "prompt", clean, spoken)
+        for _ in range(variants(part, 14, 2)):     # hand-written structure examples: weighted up vs. web prompts
+            r = random.random()
+            noisy = meta_noise(spoken, ru) if r < 0.45 else messify(spoken, 0.5) if r < 0.8 else meta_noise(messify(spoken, 0.4), ru)
+            add(part, "prompt", clean, noisy)
+    # data v6: thousands of real prompts people wrote to AI assistants (collect_prompts.py), spoken back
+    # messily; the model learns to recover the full written prompt from rambling speech on every topic
+    web = os.path.join(OUT, "web_prompts.jsonl")
+    if os.path.exists(web):
+        for line in open(web, encoding="utf-8"):
+            r = json.loads(line)
+            clean = r["text"].strip()
+            part = "val" if pick.random() < 0.04 else "train"
+            ru = r["lang"] == "ru"
+            spoken = messify(clean, random.choice([0.6, 0.9, 1.2]))
+            if random.random() < 0.45:
+                spoken = meta_noise(spoken, ru)
+            add(part, "prompt", clean, spoken)
     # long rambles: 3-6 sentences of one style/language in one breath (the user's real dictations are like this)
+    # (not for prompts: gluing unrelated prompts together would teach the wrong shape)
     for style, items, _ in groups:
+        if style == "prompt":
+            continue
         for part, n in (("train", 26), ("val", 3)):
             pool = [c for c in items if split(c) == part and "\n" not in c]
             if len(pool) < 3:
