@@ -131,6 +131,17 @@ def _squash(s):
     return re.sub(r"[^\w]", "", s.lower())
 
 
+def _sound(w):
+    """Rough sound key: how a word is said, not spelled (cuba netties ~ Kubernetes, olama ~ Ollama)."""
+    w = re.sub(r"[^a-zа-яё]", "", w.lower())
+    for a, b in (("ph", "f"), ("ck", "k"), ("c", "k"), ("q", "k"), ("x", "ks"), ("z", "s"), ("w", "v"), ("y", "i")):
+        w = w.replace(a, b)
+    if not w:
+        return ""
+    w = w[0] + re.sub(r"[aeiouаеёиоуыэюя]", "", w[1:])     # keep consonants after the first letter
+    return re.sub(r"(.)\1+", r"\1", w)                    # no doubled letters
+
+
 def relevant_terms(terms, text, cutoff=0.75):
     """Only the dictionary terms that sound like something in the transcript. The editor was
     trained with terms that occur in the text; an unrelated list makes it write them in."""
@@ -141,10 +152,45 @@ def relevant_terms(terms, text, cutoff=0.75):
         k = _squash(t)
         if len(k) < 2:
             continue
+        snd = _sound(k)
         if k in grams or any(abs(len(g) - len(k)) <= 3 and difflib.SequenceMatcher(None, g, k).ratio() >= cutoff
-                             for g in grams):
+                             for g in grams) or \
+                (len(snd) >= 4 and any(abs(len(_sound(g)) - len(snd)) <= 1 and
+                                       difflib.SequenceMatcher(None, _sound(g), snd).ratio() >= 0.85 for g in grams)):
             out.append(t.strip())
     return out
+
+
+_COMMON = set("""the this that there these those then than they their what when where which while with will would
+about after again also always because before being between both could does doing during each every from have here
+into just like more most much never only other over same should some such sure thanks thank today tomorrow very
+want were your yours yes okay hello please sorry maybe monday tuesday wednesday thursday friday saturday sunday
+january february march april june july august september october november december english russian""".split())
+_TERM_RES = (
+    re.compile(r"\b[A-Za-z]*[a-z][A-Z][A-Za-z0-9]*\b"),               # camelCase / PascalCase: saveSettings, KeyError
+    re.compile(r"\b[A-Za-z][A-Za-z0-9]*(?:[_.][A-Za-z0-9]+)+\b"),     # snake_case, file.py, user_config.json
+    re.compile(r"\b[A-Za-z]+\d+[A-Za-z0-9]*\b"),                     # with digits: CS2, Qwen2, v3
+    re.compile(r"\b[A-Z]{2,}[a-z]?\b"),                               # acronyms: VRAM, API, GPUs
+    re.compile(r"(?<=[a-zа-яё,;:] )[A-ZА-ЯЁ][a-zа-яё]{2,}\b"),         # names inside a sentence: Kubernetes, Нурадил
+)
+
+
+def context_terms(context, limit=60):
+    """Names and technical words from the text of the window being dictated into. They only become
+    spelling hints if they sound like something in the transcript (see relevant_terms)."""
+    if not context:
+        return []
+    text = " ".join(context.get(k, "") or "" for k in ("name", "value", "visible"))[-12000:]
+    seen, out = set(), []
+    for rx in _TERM_RES:
+        for m in rx.findall(text):
+            t = m.strip("._")
+            k = t.lower()
+            if len(t) < 2 or k in seen or k in _COMMON or k.isdigit():
+                continue
+            seen.add(k)
+            out.append(t)
+    return out[-limit:]
 
 
 def _overlap(out, src):
@@ -396,6 +442,7 @@ class Cleaner:
     def __init__(self, cfg, llm):
         self.cfg = cfg
         self.llm = llm
+        self._ctx_terms = []
 
     # --- helpers -------------------------------------------------------------
     def style_for(self, ctx):
@@ -416,7 +463,8 @@ class Cleaner:
         return self.cfg.get("default_style", "neutral")
 
     def hotwords(self):
-        words = [w for w in (self.cfg.get("dictionary") or []) if w.strip()]
+        words = relevant_terms([w for w in (self.cfg.get("dictionary") or []) if w.strip()] + self._ctx_terms, text) \
+            if self._ctx_terms else [w for w in (self.cfg.get("dictionary") or []) if w.strip()]
         words += [v for v in (self.cfg.get("replacements") or {}).values() if v.strip()]
         return ", ".join(dict.fromkeys(words))[:600] or None
 
@@ -509,7 +557,7 @@ class Cleaner:
 
     def _llm_clean_finetuned(self, text, style):
         """Our own trained editor: short fixed format, no few-shot examples -> much less to process."""
-        terms = relevant_terms(self.cfg.get("dictionary") or [], text)
+        terms = relevant_terms((self.cfg.get("dictionary") or []) + self._ctx_terms, text)
         user = f"style: {style}\n" + (f"terms: {', '.join(terms)}\n" if terms else "") + f"transcript: {text}"
         out = self.llm.chat([{"role": "system", "content": FT_SYSTEM}, {"role": "user", "content": user}],
                             max_tokens=int(_word_count(text) * 3 + 48))
@@ -558,6 +606,7 @@ class Cleaner:
         """Returns (final_text, info)."""
         style = self.style_for(ctx)
         info = {"style": style, "llm": False, "enter": False}
+        self._ctx_terms = context_terms((ctx or {}).get("context")) if self.cfg.get("context_from_window", True) else []
         snip = self._snippet_exact(raw)
         if snip is not None:
             info["snippet"] = True

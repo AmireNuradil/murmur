@@ -1,0 +1,76 @@
+# Murmur roadmap: dictation + screen memory + agent
+
+Goal: one local app that **hears you** (Wispr Flow), **remembers what you saw** (Screenpipe) and **acts for you**
+(Hermes Agent), while staying light enough to run all day next to games and your own models on an 8 GB GPU.
+
+## Two editions, one app
+
+| | **Murmur Light** (build first) | **Murmur Full** (later) |
+|---|---|---|
+| For | everyone: light, private, local | power users who want everything |
+| Dictation | Prompt/Everyday + context from the focused window's text | + context from screenshots/OCR of the whole screen |
+| Memory | text of what you saw, event-driven, encrypted, opt-in | full Screenpipe: screenshots every few seconds, OCR, audio, longer history |
+| Agent | Ask mode, local model loaded on demand, confirmed actions | full Hermes: always-ready agent, any API model, more tools, self-learned skills |
+| Budget | < 2% CPU, < 150 MB RAM idle, 0 VRAM idle | as heavy as you allow |
+
+Full is the same code with heavier switches (capture level, model, tools), so every Light feature carries over.
+Full still keeps the privacy basics (local storage, encryption, exclusions), but the user decides how far to go.
+
+## What people want (and what made them quit)
+
+| Product | Loved for | Complaints that made people leave |
+|---|---|---|
+| Wispr Flow | accuracy, "just talk", AI cleanup | Windows unreliability, high CPU/RAM, took over startup, **screenshots of your active window every few seconds sent for "context"** (viral backlash, public apology), subscription |
+| Screenpipe | searchable history of everything you saw, local, "pipes" plugins | CPU use (5-10%) and 0.5-3 GB RAM all day, privacy depends on users setting exclusions, some AI paths go to the cloud |
+| Hermes Agent | remembers you (MEMORY.md / USER.md), learns reusable skills, works with any model | skills from others are a security risk, needs a capable model |
+| Microsoft Recall | find anything you saw | screenshots every 5 s = "keylogger" backlash; had to become opt-in |
+
+Lessons:
+1. **Privacy is the product.** Every competitor got burned by capturing too much or sending it out. Murmur already
+   runs 100% locally - that is the edge. Never send screen content anywhere; store text, not screenshots.
+2. **Lightness is a feature.** People quit over CPU/RAM. Each feature gets a hard budget (below) and is measured.
+3. **Reliability before features.** The #1 dictation complaint is "it didn't type". Murmur's card/meaning-check work
+   comes first; new features must never make dictation slower.
+4. **Opt-in, visible, pausable.** Memory is off until turned on, shows when it captures, has a pause hotkey,
+   exclusions and auto-delete.
+
+## Phases
+
+### Phase 1 - Context-aware dictation (small, biggest win per effort)
+When you dictate, Murmur reads the **text of the window you are in** through UI Automation (already used to find
+text boxes): names, code identifiers, the message you are replying to. That text is used to spell terms right and
+to make Prompt mode understand what "this", "that error", "the function above" refers to.
+- No screenshots, nothing stored, nothing sent. Only the focused window, only at the moment you dictate.
+- Budget: +0 RAM at idle, < 30 ms per dictation.
+
+### Phase 2 - Screen memory ("Screenpipe-lite")
+- **Event-driven capture**: on app/window switch, focus change and after a pause in typing/scrolling - not every
+  few seconds. Text through UI Automation first (exact, cheap); Windows' built-in OCR only when an app exposes no
+  text (games/images). No GPU.
+- **Store text only** in a local SQLite full-text index, encrypted with Windows DPAPI (your user account only).
+- Privacy controls: off by default; excluded apps (password managers, banking, incognito/private windows),
+  password fields never read; pause hotkey; tray shows "remembering"; auto-delete after 14 days (setting).
+- Search: in the Hub, and by voice: *"what was that link I saw this morning?"*
+- Budget: < 2% CPU average, < 150 MB RAM, 0 VRAM, < 50 MB disk per day.
+
+### Phase 3 - Voice agent ("Hermes-lite")
+- A third mode next to Prompt/Everyday: **Ask** (own hotkey). You speak a request; the agent answers or acts.
+- Context: Phase 2 memory + `memory/USER.md` (your preferences) + `memory/skills/*.md` (procedures it learned).
+- Tools, each confirmed before anything irreversible: search memory, open apps/files/URLs, insert text, copy,
+  run a whitelisted command.
+- Model: loaded **only when you ask** - your own qwen3.5:9b through Murmur's private server, unloaded right after
+  (guest mode rules: never while your own models are on the GPU). Optional: any API model you choose.
+- Budget: 0 at idle; while answering it borrows the GPU like today's editor.
+
+### Phase 4 - Learning (Hermes-style)
+- After a session the agent proposes what to remember ("you call Counter-Strike 2 'CS2'", "you want short answers");
+  you approve before it is saved. Same for new skills. Nothing self-installs from the internet.
+
+## Order and checkpoints
+1. Phase 1 (about a day) -> test: Prompt mode output on 10 real dictations with vs. without context.
+2. Phase 2 capture + storage (2-3 days) -> measure CPU/RAM for a full day of normal use before adding search.
+3. Phase 2 search + voice recall (1-2 days).
+4. Phase 3 agent with read-only tools first, then confirmed actions (3-5 days).
+5. Phase 4 memory/skills (2 days).
+
+Every phase ships only if dictation latency and idle RAM do not get worse (bench before/after).

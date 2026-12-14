@@ -414,9 +414,9 @@ class _UIA:
         if ole32.CoCreateInstance(ctypes.byref(clsid), None, 1, ctypes.byref(iid), ctypes.byref(p)) == 0:
             self.auto = p
         while True:
-            done, box = self.q.get()
+            done, box, job = self.q.get()
             try:
-                box.append(self._focused())
+                box.append(self._context() if job == "context" else self._focused())
             except Exception:
                 box.append(None)
             done.set()
@@ -429,8 +429,69 @@ class _UIA:
             return ctypes.c_int32(v.val & 0xFFFFFFFF).value
         if v.vt == 11:                     # VT_BOOL
             return (v.val & 0xFFFF) != 0
+        if v.vt == 8:                      # VT_BSTR
+            text = ctypes.wstring_at(v.val) if v.val else ""
+            ctypes.WinDLL("oleaut32").VariantClear(ctypes.byref(v))
+            return text
         ctypes.WinDLL("oleaut32").VariantClear(ctypes.byref(v))
         return None
+
+    def _visible_text(self, el, limit):
+        """Text currently visible in the focused control (TextPattern.GetVisibleRanges), or ''."""
+        unk, tp, ranges = ctypes.c_void_p(), ctypes.c_void_p(), ctypes.c_void_p()
+        PP = ctypes.POINTER(ctypes.c_void_p)
+        if self._call(el, 16, 10014, ctypes.byref(unk), argtypes=(ctypes.c_int, PP)) != 0 or not unk:
+            return ""                                  # GetCurrentPattern(UIA_TextPatternId)
+        try:
+            iid = _GUID.parse("32eba289-3583-42c9-9c59-3b6d9a1e9b6a")   # IUIAutomationTextPattern
+            if self._call(unk, 0, ctypes.byref(iid), ctypes.byref(tp), argtypes=(ctypes.c_void_p, PP)) != 0 or not tp:
+                return ""
+            try:
+                if self._call(tp, 6, ctypes.byref(ranges), argtypes=(PP,)) != 0 or not ranges:
+                    return ""                          # GetVisibleRanges
+                try:
+                    n = ctypes.c_int()
+                    self._call(ranges, 3, ctypes.byref(n), argtypes=(ctypes.POINTER(ctypes.c_int),))
+                    parts, left = [], limit
+                    for i in range(min(n.value, 20)):
+                        rng, bstr = ctypes.c_void_p(), ctypes.c_void_p()
+                        if self._call(ranges, 4, i, ctypes.byref(rng), argtypes=(ctypes.c_int, PP)) != 0 or not rng:
+                            continue
+                        try:
+                            if self._call(rng, 12, left, ctypes.byref(bstr), argtypes=(ctypes.c_int, PP)) == 0 and bstr:
+                                t = ctypes.wstring_at(bstr.value)
+                                ctypes.WinDLL("oleaut32").SysFreeString(bstr)
+                                parts.append(t)
+                                left -= len(t)
+                        finally:
+                            self._call(rng, 2)
+                        if left <= 0:
+                            break
+                    return "\n".join(parts)
+                finally:
+                    self._call(ranges, 2)
+            finally:
+                self._call(tp, 2)
+        finally:
+            self._call(unk, 2)
+
+    def _context(self, limit=6000):
+        """What the focused control shows: its value (text box content) and its visible text.
+        Never reads password fields."""
+        if not self.auto:
+            return None
+        el = ctypes.c_void_p()
+        if self._call(self.auto, 8, ctypes.byref(el), argtypes=(ctypes.POINTER(ctypes.c_void_p),)) != 0 or not el:
+            return None
+        try:
+            if self._prop(el, 30019):      # UIA_IsPasswordPropertyId
+                return {"password": True}
+            value = self._prop(el, 30045) or ""          # UIA_ValueValuePropertyId
+            name = self._prop(el, 30005) or ""           # UIA_NamePropertyId
+            visible = self._visible_text(el, limit) if self._prop(el, 30040) else ""
+            return {"value": value[-limit:], "name": name[:300], "visible": visible[:limit]}
+        finally:
+            self._call(el, 2)
 
     def _focused(self):
         if not self.auto:
@@ -446,12 +507,30 @@ class _UIA:
 
     def focused(self, timeout=0.3):
         done, box = threading.Event(), []
-        self.q.put((done, box))
+        self.q.put((done, box, "focused"))
+        return box[0] if done.wait(timeout) else None
+
+    def context(self, timeout=0.3):
+        done, box = threading.Event(), []
+        self.q.put((done, box, "context"))
         return box[0] if done.wait(timeout) else None
 
 
 _uia = None
 _last_target = {}
+
+
+def window_context(timeout=0.3):
+    """Text of the focused control in the foreground window (for spelling names/terms right while
+    dictating). Nothing is stored or sent anywhere; password fields are never read. {} if unavailable."""
+    global _uia
+    if _uia is None:
+        _uia = _UIA()
+    try:
+        c = _uia.context(timeout) or {}
+    except Exception:
+        c = {}
+    return {} if c.get("password") else c
 
 
 def text_target_info():

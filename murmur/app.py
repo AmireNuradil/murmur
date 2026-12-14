@@ -361,6 +361,13 @@ class Controller:
         dur = len(audio) / 16000
         if dur < 0.3:
             return
+        # context: text of the window being dictated into (spelling hints only; never stored or sent)
+        if self.cfg.get("context_from_window", True) and job.mode != "command" and job.ctx is not None:
+            try:
+                if winapi.foreground().get("app") == job.ctx.get("app"):
+                    job.ctx = dict(job.ctx, context=winapi.window_context())
+            except Exception as e:
+                log.debug("window context unavailable: %s", e)
         selection = ""
         if job.mode == "command":
             winapi.wait_modifiers_released()
