@@ -169,3 +169,17 @@ Lessons:
 
 Better Russian, but worse on the user's real dictations and Prompt mode, and it dropped meaning more often.
 v3 stays.
+
+## v12 (3B QLoRA on the voice-keeping data) and conclusion
+
+| model | UNSEEN | REAL | PROMPT | RU | words kept |
+|---|---|---|---|---|---|
+| v3 (1.5B) | 93.3 | 73.0 | 75.2 | 85.1 | 92.0% (0/40 fallbacks) |
+| v10-3b | 92.9 | 72.1 | 75.0 | 89.0 | 89.8% (2/40) |
+| v11 (1.5B) | 93.4 | 69.1 | 72.0 | 86.8 | 86.6% (3/40) |
+| v12-3b | 93.4 | 71.9 | 73.9 | 87.4 | 87.5% (1/40) |
+
+Ten training rounds since v3 (more web prompts, proofread targets, the user's own dictations, 3B,
+rewritten prompt examples) never beat v3 on the user's real dictations or on keeping their words;
+3B models are only better at Russian, and are slower and larger. Training stops here: v3 stays the
+editor. Better results now come from the app side (window context, meaning check, dictionary).
