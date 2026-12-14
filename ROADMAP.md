@@ -37,6 +37,7 @@ Lessons:
 ## Phases
 
 ### Phase 1 - Context-aware dictation (small, biggest win per effort)
+**Status: done (2026-12-14).**
 When you dictate, Murmur reads the **text of the window you are in** through UI Automation (already used to find
 text boxes): names, code identifiers, the message you are replying to. That text is used to spell terms right and
 to make Prompt mode understand what "this", "that error", "the function above" refers to.
@@ -44,6 +45,7 @@ to make Prompt mode understand what "this", "that error", "the function above" r
 - Budget: +0 RAM at idle, < 30 ms per dictation.
 
 ### Phase 2 - Screen memory ("Screenpipe-lite")
+**Status: done (2026-12-14). Measured 0.01% CPU, +10 MB RAM.**
 - **Event-driven capture**: on app/window switch, focus change and after a pause in typing/scrolling - not every
   few seconds. Text through UI Automation first (exact, cheap); Windows' built-in OCR only when an app exposes no
   text (games/images). No GPU.
@@ -54,6 +56,7 @@ to make Prompt mode understand what "this", "that error", "the function above" r
 - Budget: < 2% CPU average, < 150 MB RAM, 0 VRAM, < 50 MB disk per day.
 
 ### Phase 3 - Voice agent ("Hermes-lite")
+**Status: done (2026-12-14), read-only. Say "Murmur, ..." to ask.**
 - A third mode next to Prompt/Everyday: **Ask** (own hotkey). You speak a request; the agent answers or acts.
 - Context: Phase 2 memory + `memory/USER.md` (your preferences) + `memory/skills/*.md` (procedures it learned).
 - Tools, each confirmed before anything irreversible: search memory, open apps/files/URLs, insert text, copy,
