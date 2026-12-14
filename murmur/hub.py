@@ -71,6 +71,7 @@ class Hub:
         self._tab_snippets(nb)
         self._tab_styles(nb)
         self._tab_memory(nb)
+        self._tab_about(nb)
         self._tab_settings(nb)
 
     # ------------------------------------------------------------------ home
@@ -363,6 +364,24 @@ class Hub:
         self.mem_out.tag_configure("hit", background="#fff3a0")
         self._mem_status()
 
+    # ------------------------------------------------------------------ about me
+    def _tab_about(self, nb):
+        from . import ask
+        f = ttk.Frame(nb, padding=PAD)
+        nb.add(f, text="  About me  ")
+        ttk.Label(f, text="Things Ask mode knows about you, one per line. Add by voice: “Murmur, remember that …” · "
+                          "remove: “Murmur, forget …” or delete the line here. Only you add notes; they stay on this PC.",
+                  style="Cap.TLabel", wraplength=800).pack(anchor="w")
+        self.about_txt = tk.Text(f, wrap="word", font=("Segoe UI", 10), height=16, undo=True)
+        self.about_txt.pack(fill="both", expand=True, pady=PAD)
+        self.about_txt.insert("1.0", "\n".join(ask.read_notes()))
+
+        def save():
+            notes = [l.strip().lstrip("-• ").strip() for l in self.about_txt.get("1.0", "end").splitlines()]
+            ask.write_notes([n for n in notes if n])
+            self._toast("Saved")
+        ttk.Button(f, text="Save", command=save).pack(anchor="e")
+
     def _mem_status(self):
         mem = self.ctl.memory
         try:
@@ -373,7 +392,7 @@ class Hub:
         if self.cfg.get("screen_memory") and mem.paused_until > datetime.datetime.now().timestamp():
             state = "paused until " + datetime.datetime.fromtimestamp(mem.paused_until).strftime("%H:%M")
         since = datetime.datetime.fromtimestamp(st["since"]).strftime("%d %b %H:%M") if st.get("since") else "—"
-        self.mem_stat.configure(text=f"Memory is {state} · {st['entries']} entries since {since} · {st['mb']} MB")
+        self.mem_stat.configure(text=f"Memory is {state} · {st['entries']} {'entry' if st['entries'] == 1 else 'entries'} since {since} · {st['mb']} MB")
 
     def _mem_search(self):
         q = self.mem_q.get().strip()

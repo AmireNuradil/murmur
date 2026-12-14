@@ -42,7 +42,7 @@ SYSTEM = """You are Murmur's Ask mode, a private assistant that runs on the user
 The user asked a question out loud. Below you get, when available:
 - SCREEN MEMORY: text the user saw on screen (time · app · window title, then the text). It is real and may be messy.
 - CURRENT WINDOW: what is on screen right now.
-- ABOUT THE USER: notes the user approved.
+- ABOUT THE USER: notes the user asked you to remember, in their own words ("I" = the user). Follow them.
 Rules:
 - Answer the question directly in 1-4 short sentences (or a short list). No preamble.
 - When the answer comes from screen memory, say when and where they saw it (e.g. "at 9:40 in Chrome, on the page '...'").
@@ -137,16 +137,63 @@ def build_context(question, memory, window=None, budget=7000):
         txt = " ".join(x for x in (window.get("value", ""), window.get("visible", "")) if x).strip()
         if txt:
             parts.append("CURRENT WINDOW:\n" + txt[-2500:])
-    about = os.path.join(DATA, "agent", "USER.md")
-    if os.path.exists(about):
-        try:
-            parts.append("ABOUT THE USER:\n" + open(about, encoding="utf-8").read()[:1500])
-        except Exception:
-            pass
+    notes = read_notes()
+    if notes:
+        parts.append("ABOUT THE USER:\n" + "\n".join("- " + n for n in notes)[-2000:])
     text = "\n\n".join(parts)
     if len(text) > budget:                               # keep the start (best matches) and the end (window)
         text = text[:budget - 1500] + "\n…\n" + text[-1500:]
     return text
+
+
+NOTES_PATH = os.path.join(DATA, "agent", "USER.md")
+NOTES_HEAD = ("# About me\n\nThings Murmur remembers about you (say \"Murmur, remember that ...\" or edit this file).\n"
+              "Only you add notes; Murmur never adds them by itself. Stays on this PC.\n\n")
+REMEMBER = re.compile(r"^(?:please\s+)?(?:remember|note|keep in mind|запомни|запиши|имей в виду)\b[\s,:]*(?:that|что|:)?\s*", re.I)
+FORGET = re.compile(r"^(?:please\s+)?(?:forget|delete the note|забудь|удали заметку)\b[\s,:]*(?:that|что|about|про|о)?\s*", re.I)
+
+
+def read_notes():
+    try:
+        lines = open(NOTES_PATH, encoding="utf-8").read().splitlines()
+    except OSError:
+        return []
+    return [l[2:].strip() for l in lines if l.startswith("- ") and l[2:].strip()]
+
+
+def write_notes(notes):
+    os.makedirs(os.path.dirname(NOTES_PATH), exist_ok=True)
+    with open(NOTES_PATH, "w", encoding="utf-8") as f:
+        f.write(NOTES_HEAD + "".join(f"- {n}\n" for n in notes))
+
+
+def remember(text):
+    """Save a note in the user's own words. Returns the saved note ('' if nothing to save)."""
+    note = re.sub(r"\s+", " ", text).strip().rstrip(".") 
+    if len(note) < 3:
+        return ""
+    note = note[0].upper() + note[1:] + "."
+    notes = [n for n in read_notes() if n.lower() != note.lower()]
+    write_notes(notes + [note])
+    return note
+
+
+def forget(text):
+    """Remove the note that clearly shares the request's words. Returns the removed note, or '' when
+    it is not clear (then the model decides) -- deleting the wrong note is worse than asking."""
+    notes = read_notes()
+    want = [w for w in re.findall(r"\w{3,}", text.lower()) if w not in STOP and w not in ("thing", "one", "note", "заметку")]
+    if not notes or not want:
+        return ""
+    same = lambda a, b: a[:5] == b[:5] if min(len(a), len(b)) >= 5 else a == b
+    def score(n):
+        words = re.findall(r"\w{3,}", n.lower())
+        return sum(any(same(w, x) for x in words) for w in want) / len(want)
+    ranked = sorted(notes, key=score, reverse=True)
+    if score(ranked[0]) < 1.0 or (len(ranked) > 1 and score(ranked[1]) == score(ranked[0])):
+        return ""
+    write_notes([n for n in notes if n != ranked[0]])
+    return ranked[0]
 
 
 def user_ollama_models_dir():
@@ -203,6 +250,61 @@ class Asker:
         self.llm.ensure_server()
         return link_user_model(self.model, self.llm.models_dir)
 
+    def handle(self, question, window=None):
+        """Everything said after the wake word: remember / forget a note, or answer a question."""
+        m = REMEMBER.match(question)
+        if m and len(question) - m.end() >= 3:
+            note = remember(question[m.end():])
+            ru = bool(re.search(r"[а-яё]", question, re.I))
+            return ("Запомнил: " if ru else "Remembered: ") + note
+        m = FORGET.match(question)
+        if m and len(question) - m.end() >= 3:
+            what = question[m.end():]
+            ru = bool(re.search(r"[а-яё]", question, re.I))
+            gone = forget(what)
+            if gone:
+                return ("Забыл: " if ru else "Forgot: ") + gone
+            guess = self._guess_note(what)          # a guess never deletes: you confirm with a click
+            if not guess:
+                return "Не нашёл такую заметку." if ru else "I couldn't find a note like that."
+
+            def confirm(note=guess):
+                write_notes([n for n in read_notes() if n != note])
+                return ("Забыл: " if ru else "Forgot: ") + note
+            return {"text": ("Забыть эту заметку?\n" if ru else "Forget this note?\n") + guess,
+                    "action": ("Забыть" if ru else "Forget", confirm)}
+        return self.ask(question, window)
+
+    def _guess_note(self, what):
+        """Which note the request most likely means (notes may be in another language). Never deletes."""
+        notes = read_notes()
+        if not notes or not self.ready():
+            return ""
+        listing = "\n".join(f"{i}. {n}" for i, n in enumerate(notes, 1))
+        try:
+            out = self._chat([{"role": "user", "content":
+                               f"Notes:\n{listing}\n\nThe user wants to delete the note about: \"{what}\".\n"
+                               "The request and the notes may be in different languages (English/Russian): compare "
+                               "meanings, not words. Reply with only the number of that note, or 0 if none is about it."}], 8)
+        except Exception:
+            return ""
+        m = re.search(r"\d+", out)
+        i = int(m.group()) if m else 0
+        return notes[i - 1] if 1 <= i <= len(notes) else ""
+
+    def _chat(self, messages, num_predict=400, num_ctx=8192):
+        body = {"model": self.model, "stream": False, "think": False,
+                "keep_alive": self.cfg.get("ask_keep_alive", "30s"), "messages": messages,
+                "options": {"temperature": 0.2, "num_ctx": num_ctx, "num_predict": num_predict}}
+        if self.llm.user_models_on_gpu() and self.cfg.get("ask_cpu_when_user_models", False):
+            body["options"]["num_gpu"] = 0
+        r = requests.post(self.llm.url + "/api/chat", json=body, timeout=180)
+        if r.status_code == 400:
+            body.pop("think")
+            r = requests.post(self.llm.url + "/api/chat", json=body, timeout=180)
+        r.raise_for_status()
+        return re.sub(r"(?s)<think>.*?</think>", "", r.json()["message"]["content"]).strip()
+
     def ask(self, question, window=None):
         if not self.ready():
             return (f"Ask mode needs the model {self.model} in your Ollama "
@@ -211,19 +313,8 @@ class Asker:
         now = datetime.datetime.now().strftime("%A %d %B %Y, %H:%M")
         user = (ctx + "\n\n" if ctx else "(Screen memory is off or empty.)\n\n") + f"NOW: {now}\nQUESTION: {question}"
         users_on_gpu = self.llm.user_models_on_gpu()
-        body = {"model": self.model, "stream": False, "think": False,
-                "keep_alive": self.cfg.get("ask_keep_alive", "30s"),
-                "messages": [{"role": "system", "content": SYSTEM}, {"role": "user", "content": user}],
-                "options": {"temperature": 0.2, "num_ctx": 8192, "num_predict": 400}}
-        if users_on_gpu and self.cfg.get("ask_cpu_when_user_models", False):
-            body["options"]["num_gpu"] = 0
         t = time.time()
-        r = requests.post(self.llm.url + "/api/chat", json=body, timeout=180)
-        if r.status_code == 400:
-            body.pop("think")
-            r = requests.post(self.llm.url + "/api/chat", json=body, timeout=180)
-        r.raise_for_status()
-        out = re.sub(r"(?s)<think>.*?</think>", "", r.json()["message"]["content"]).strip()
+        out = self._chat([{"role": "system", "content": SYSTEM}, {"role": "user", "content": user}])
         log.info("Ask mode: answered in %.1fs (%d chars of context%s)", time.time() - t, len(ctx),
                  f", guest: {', '.join(users_on_gpu)}" if users_on_gpu else "")
         return out

@@ -66,6 +66,7 @@ to make Prompt mode understand what "this", "that error", "the function above" r
 - Budget: 0 at idle; while answering it borrows the GPU like today's editor.
 
 ### Phase 4 - Learning (Hermes-style)
+**Status: done (2026-12-14), explicit only: "Murmur, remember that ..." / "Murmur, forget ...", Hub > About me. A guessed note is only deleted after you click Forget.**
 - After a session the agent proposes what to remember ("you call Counter-Strike 2 'CS2'", "you want short answers");
   you approve before it is saved. Same for new skills. Nothing self-installs from the internet.
 

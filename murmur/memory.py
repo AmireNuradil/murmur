@@ -26,6 +26,8 @@ user32 = ctypes.windll.user32
 
 DEFAULT_EXCLUDE_APPS = ["1password.exe", "keepass.exe", "keepassxc.exe", "bitwarden.exe", "dashlane.exe",
                         "lastpass.exe", "credentialuibroker.exe", "lockapp.exe", "logonui.exe", "consent.exe"]
+BROWSERS = {"chrome.exe", "msedge.exe", "brave.exe", "opera.exe", "opera_gx.exe", "vivaldi.exe", "firefox.exe",
+            "browser.exe", "arc.exe", "yandex.exe", "chromium.exe"}
 PRIVATE_TITLE = re.compile(r"(?i)incognito|inprivate|private browsing|приватн|инкогнито|password|пароль|"
                            r"sign in|log ?in|войти|вход в|online banking|интернет-банк")
 
@@ -184,7 +186,12 @@ class ScreenMemory:
     def _capture(self, hwnd, app, title):
         if self._uia is None:
             self._uia = winapi._UIA()          # own UI Automation thread: never delays dictation
-        text = self._uia.window_text(hwnd, timeout=2.0) or ""
+        got = self._uia.window_text(hwnd, browser=app in BROWSERS, timeout=2.0) or {}
+        if PRIVATE_TITLE.search(got.get("name", "")):     # incognito/InPrivate shows in the accessible name
+            return
+        text = got.get("text", "")
+        if got.get("url"):
+            text = "URL: " + got["url"] + "\n" + text
         lines, new = [], []
         key = (app, title)
         seen = self._seen.setdefault(key, set())

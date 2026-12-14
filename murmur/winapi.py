@@ -1,5 +1,6 @@
 """Thin ctypes layer over Win32: keyboard state, SendInput, clipboard, foreground window."""
 import ctypes
+import re
 import threading
 import time
 from ctypes import wintypes
@@ -416,8 +417,8 @@ class _UIA:
         while True:
             done, box, job = self.q.get()
             try:
-                if isinstance(job, tuple):                 # ("window", hwnd)
-                    box.append(self._window_text(job[1]))
+                if isinstance(job, tuple):                 # ("window", hwnd, browser)
+                    box.append(self._window_text(job[1], job[2]))
                 else:
                     box.append(self._context() if job == "context" else self._focused())
             except Exception:
@@ -478,9 +479,46 @@ class _UIA:
         finally:
             self._call(unk, 2)
 
-    def _window_text(self, hwnd, limit=20000):
-        """Visible text of a whole window: the page/document inside it (browsers, editors, chats) plus
-        the focused control. Password fields are never read. None if UI Automation has nothing."""
+    def _find_first(self, root, control_type):
+        """First descendant of `root` with this control type (caller releases it), or None."""
+        PP = ctypes.POINTER(ctypes.c_void_p)
+        cond, el = ctypes.c_void_p(), ctypes.c_void_p()
+        v = _VARIANT(); v.vt = 3; v.val = control_type
+        if self._call(self.auto, 23, 30003, v, ctypes.byref(cond), argtypes=(ctypes.c_int, _VARIANT, PP)) != 0 or not cond:
+            return None                                                   # CreatePropertyCondition
+        try:
+            if self._call(root, 5, 4, cond, ctypes.byref(el), argtypes=(ctypes.c_int, ctypes.c_void_p, PP)) == 0 and el:
+                return el                                                 # FindFirst(TreeScope_Descendants)
+        finally:
+            self._call(cond, 2)
+        return None
+
+    def _find_all(self, root, control_type, most=8):
+        """Descendants of `root` with this control type (caller releases them)."""
+        PP = ctypes.POINTER(ctypes.c_void_p)
+        cond, arr, out = ctypes.c_void_p(), ctypes.c_void_p(), []
+        v = _VARIANT(); v.vt = 3; v.val = control_type
+        if self._call(self.auto, 23, 30003, v, ctypes.byref(cond), argtypes=(ctypes.c_int, _VARIANT, PP)) != 0 or not cond:
+            return out
+        try:
+            if self._call(root, 6, 4, cond, ctypes.byref(arr), argtypes=(ctypes.c_int, ctypes.c_void_p, PP)) != 0 or not arr:
+                return out                                                # FindAll(TreeScope_Descendants)
+            try:
+                n = ctypes.c_int()
+                self._call(arr, 3, ctypes.byref(n), argtypes=(ctypes.POINTER(ctypes.c_int),))
+                for i in range(min(n.value, most)):
+                    el = ctypes.c_void_p()
+                    if self._call(arr, 4, i, ctypes.byref(el), argtypes=(ctypes.c_int, PP)) == 0 and el:
+                        out.append(el)
+            finally:
+                self._call(arr, 2)
+        finally:
+            self._call(cond, 2)
+        return out
+
+    def _window_text(self, hwnd, browser=False, limit=20000):
+        """What a whole window shows: {"name": accessible window name, "url": address bar (browsers),
+        "text": the page/document inside it plus the focused box}. Password fields are never read."""
         if not self.auto:
             return None
         PP = ctypes.POINTER(ctypes.c_void_p)
@@ -488,35 +526,45 @@ class _UIA:
         if self._call(self.auto, 6, ctypes.c_void_p(hwnd), ctypes.byref(root), argtypes=(ctypes.c_void_p, PP)) != 0 \
                 or not root:                                         # ElementFromHandle
             return None
-        parts = []
+        parts, url = [], ""
         try:
-            cond, doc = ctypes.c_void_p(), ctypes.c_void_p()
-            v = _VARIANT(); v.vt = 3; v.val = _UIA_DOCUMENT                 # ControlType == Document
-            if self._call(self.auto, 23, 30003, v, ctypes.byref(cond), argtypes=(ctypes.c_int, _VARIANT, PP)) == 0 and cond:
-                try:                                                     # CreatePropertyCondition
-                    if self._call(root, 5, 4, cond, ctypes.byref(doc), argtypes=(ctypes.c_int, ctypes.c_void_p, PP)) == 0 \
-                            and doc:                                     # FindFirst(TreeScope_Descendants)
-                        try:
-                            if not self._prop(doc, 30019):
-                                parts.append(self._visible_text(doc, limit) if self._prop(doc, 30040) else "")
-                        finally:
-                            self._call(doc, 2)
+            name = self._prop(root, 30005) or ""     # browsers say "(Incognito)" / "InPrivate" here
+            for doc in self._find_all(root, _UIA_DOCUMENT):     # pages (a browser can have several, + icons)
+                try:
+                    if self._prop(doc, 30040) and not self._prop(doc, 30019):
+                        left = limit - sum(len(p) for p in parts)
+                        if left > 200:
+                            parts.append(self._visible_text(doc, left))
+                        if browser and not url:                 # Chrome/Edge: a web page's Value is its address
+                            val = (self._prop(doc, 30045) or "").strip()
+                            if re.match(r"^(https?|file)://", val):
+                                url = val
                 finally:
-                    self._call(cond, 2)
+                    self._call(doc, 2)
             if not any(parts) and self._prop(root, 30040):
                 parts.append(self._visible_text(root, limit))
+            if browser and not url:                  # else the address bar (first edit box in a browser)
+                ed = self._find_first(root, _UIA_EDIT)
+                if ed:
+                    try:
+                        if not self._prop(ed, 30019):
+                            url = (self._prop(ed, 30045) or "").strip() or \
+                                  (self._visible_text(ed, 600) if self._prop(ed, 30040) else "").strip()
+                    finally:
+                        self._call(ed, 2)
+                if " " in url or "." not in url:     # not an address (search text being typed)
+                    url = ""
         finally:
             self._call(root, 2)
         if user32.GetForegroundWindow() == hwnd:        # the focused box belongs to this window only then
             focused = self._context(4000) or {}
-            if not focused.get("password"):
+            if not focused.get("password") and focused.get("value", "") != url:
                 parts.append(focused.get("value", ""))
-        text = "\n".join(p for p in parts if p)
-        return text[:limit]
+        return {"name": name, "url": url[:500], "text": "\n".join(p for p in parts if p)[:limit]}
 
-    def window_text(self, hwnd, timeout=1.5):
+    def window_text(self, hwnd, browser=False, timeout=1.5):
         done, box = threading.Event(), []
-        self.q.put((done, box, ("window", hwnd)))
+        self.q.put((done, box, ("window", hwnd, browser)))
         return box[0] if done.wait(timeout) else None
 
     def _context(self, limit=6000):

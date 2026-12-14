@@ -55,7 +55,7 @@ class Popup:
         b.bind("<ButtonRelease-1>", lambda e: cmd())
         return b
 
-    def show(self, text, reason="last", question=""):
+    def show(self, text, reason="last", question="", action=None):
         """reason: 'not_typed' (there was nowhere to type it), 'last' (you clicked the indicator)
         or 'answer' (Ask mode: the answer to `question`)."""
         self.hide()
@@ -94,7 +94,17 @@ class Popup:
         hint = "Click where it should go, then Insert (or Ctrl+V)" if reason == "not_typed" else ""
         if hint:
             tk.Label(row, text=hint, bg=BG, fg=DIM, font=self._font(9)).pack(side="left")
-        self._button(row, "Insert", self._insert, primary=True).pack(side="right")
+        if action:                         # e.g. ("Forget", fn): fn() returns the text to show after
+            label, fn = action
+            def run():
+                try:
+                    done = fn()
+                except Exception as e:
+                    done = f"Failed: {e}"
+                self.show(done, "answer", question)
+            self._button(row, label, run, primary=True).pack(side="right")
+        else:
+            self._button(row, "Insert", self._insert, primary=True).pack(side="right")
         self._copy_btn = self._button(row, "Copy", self._copy)
         self._copy_btn.pack(side="right", padx=(0, self._px(8)))
         links = re.findall(r"(?:https?://|www\.)[^\s\"'<>)\]]+|\b[a-z0-9-]+(?:\.[a-z0-9-]+)*\.(?:com|org|io|net|ru|kz|dev|ai|app)"

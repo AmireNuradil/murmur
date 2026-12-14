@@ -397,7 +397,7 @@ class Controller:
         if question:                       # "Murmur, ..." -> answer in the card, type nothing
             self.ui(self.overlay.set_persistent, "Thinking…")
             try:
-                answer = self.asker.ask(question, (job.ctx or {}).get("context"))
+                answer = self.asker.handle(question, (job.ctx or {}).get("context"))
             except Exception as e:
                 log.warning("Ask mode failed: %s", e)
                 answer = "Sorry, I couldn't answer that (the model didn't respond)."
@@ -405,7 +405,10 @@ class Controller:
                 self.ui(self.overlay.set_persistent, None)
             if gen != self.cancel_gen:
                 return
-            self.ui(self.popup.show, answer, "answer", question)
+            action = None
+            if isinstance(answer, dict):
+                answer, action = answer["text"], answer.get("action")
+            self.ui(self.popup.show, answer, "answer", question, action)
             self.history.add(**dict(entry, style="ask", text=answer, words=len(re.findall(r"\w+", answer)),
                                     total_seconds=round(time.time() - t0, 2)))
             log.info("ask | %.1fs audio | %.2fs total", dur, time.time() - t0)
