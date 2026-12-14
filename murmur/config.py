@@ -100,6 +100,9 @@ DEFAULTS = {
     "sounds": True,
     "show_idle_pill": True,
     "popup_when_no_textbox": True,     # nowhere to type (desktop, a list had focus): show a Copy / Insert card
+    "ask_mode": True,                  # start a dictation with "Murmur, ..." to ask instead of type
+    "ask_model": "qwen3.5:9b-q4_K_M",  # your own Ollama model, hard-linked into Murmur's private server
+    "ask_keep_alive": "30s",           # unload it this soon after answering
     "screen_memory": False,            # remember the text you saw (local, encrypted, opt-in) — Hub > Memory
     "memory_days": 14,                 # delete remembered text after this many days
     "memory_active_seconds": 45,       # re-read the window you stay in at most this often

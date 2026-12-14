@@ -66,6 +66,8 @@ class Controller:
         self.hotkeys = HotkeyEngine(cfg, self)
         from .memory import ScreenMemory
         self.memory = ScreenMemory(cfg)
+        from .ask import Asker
+        self.asker = Asker(cfg, self.llm, self.memory)
         self.hub = Hub(self)
         self.mouse = MouseButtons(self.hotkeys.mouse_events)
         self.jobs = queue.Queue()
@@ -391,6 +393,23 @@ class Controller:
                      duration=round(dur, 2), language=info.get("language"),
                      stt_seconds=info.get("stt_seconds"))
         enter = False
+        question = self.asker.wake(raw) if job.mode != "command" and self.cfg.get("ask_mode", True) else None
+        if question:                       # "Murmur, ..." -> answer in the card, type nothing
+            self.ui(self.overlay.set_persistent, "Thinking…")
+            try:
+                answer = self.asker.ask(question, (job.ctx or {}).get("context"))
+            except Exception as e:
+                log.warning("Ask mode failed: %s", e)
+                answer = "Sorry, I couldn't answer that (the model didn't respond)."
+            finally:
+                self.ui(self.overlay.set_persistent, None)
+            if gen != self.cancel_gen:
+                return
+            self.ui(self.popup.show, answer, "answer", question)
+            self.history.add(**dict(entry, style="ask", text=answer, words=len(re.findall(r"\w+", answer)),
+                                    total_seconds=round(time.time() - t0, 2)))
+            log.info("ask | %.1fs audio | %.2fs total", dur, time.time() - t0)
+            return
         if job.mode == "command":
             text = self.cleaner.command(raw, selection).strip()
             entry["style"] = "command"

@@ -5,6 +5,8 @@ you click the indicator (your last dictation). It never takes focus, so you can 
 right text box first and then press Insert.
 """
 import ctypes
+import os
+import re
 import time
 import tkinter as tk
 from ctypes import wintypes
@@ -53,8 +55,9 @@ class Popup:
         b.bind("<ButtonRelease-1>", lambda e: cmd())
         return b
 
-    def show(self, text, reason="last"):
-        """reason: 'not_typed' (there was nowhere to type it) or 'last' (you clicked the indicator)."""
+    def show(self, text, reason="last", question=""):
+        """reason: 'not_typed' (there was nowhere to type it), 'last' (you clicked the indicator)
+        or 'answer' (Ask mode: the answer to `question`)."""
         self.hide()
         if not text.strip():
             return
@@ -67,7 +70,9 @@ class Popup:
         outer.pack(fill="both", expand=True)
         head = tk.Frame(outer, bg=BG)
         head.pack(fill="x")
-        title = "Couldn't find a text box – it's on your clipboard too" if reason == "not_typed" else "Last dictation"
+        title = {"not_typed": "Couldn't find a text box – it's on your clipboard too",
+                 "answer": ("Murmur · " + question[:60] + ("…" if len(question) > 60 else "")) if question else "Murmur"
+                 }.get(reason, "Last dictation")
         tk.Label(head, text=title, bg=BG, fg=DIM, font=self._font(9)).pack(side="left")
         close = tk.Label(head, text="✕", bg=BG, fg=DIM, font=self._font(10), cursor="hand2")
         close.pack(side="right")
@@ -78,7 +83,7 @@ class Popup:
         chars = 52
         lines = sum(max(1, -(-len(p) // chars)) for p in self.text.split("\n"))
         body = tk.Text(outer, bg=BG, fg=FG, font=self._font(11), wrap="word", bd=0, highlightthickness=0,
-                       width=chars, height=min(8, lines), padx=0, pady=self._px(6), cursor="xterm",
+                       width=chars, height=min(14 if reason == "answer" else 8, lines), padx=0, pady=self._px(6), cursor="xterm",
                        selectbackground="#3a3a40", insertwidth=0)
         body.insert("1.0", self.text)
         body.config(state="disabled")
@@ -92,12 +97,32 @@ class Popup:
         self._button(row, "Insert", self._insert, primary=True).pack(side="right")
         self._copy_btn = self._button(row, "Copy", self._copy)
         self._copy_btn.pack(side="right", padx=(0, self._px(8)))
+        links = re.findall(r"(?:https?://|www\.)[^\s\"'<>)\]]+|\b[a-z0-9-]+(?:\.[a-z0-9-]+)*\.(?:com|org|io|net|ru|kz|dev|ai|app)"
+                           r"/[^\s\"'<>)\]]*", self.text) if reason == "answer" else []
+        if links:                          # opening a link is always your click, never automatic
+            url = links[0].rstrip(".,;")
+            url = url if url.startswith("http") else "https://" + url
+            self._button(row, "Open link", lambda: (os.startfile(url), self.hide())).pack(
+                side="right", padx=(0, self._px(8)))
 
         w.update_idletasks()
-        try:   # fit the text box to the real number of wrapped lines
-            shown = body.count("1.0", "end", "displaylines")
-            n = shown[0] if isinstance(shown, tuple) else int(shown)
-            body.config(height=max(1, min(8, n)))
+        try:   # fit the text box to the real number of wrapped lines (measured with the real font)
+            import tkinter.font as tkfont
+            fnt = tkfont.Font(root=w, font=self._font(11))
+            avail = chars * fnt.measure("0")
+            n = 0
+            for para in self.text.split("\n"):
+                line, n = "", n + 1
+                for word in para.split(" "):
+                    trial = (line + " " + word) if line else word
+                    if line and fnt.measure(trial) > avail:
+                        n, line = n + 1, word
+                        while fnt.measure(line) > avail:          # a very long word (a link) wraps by itself
+                            cut = max(1, int(len(line) * avail / max(1, fnt.measure(line))))
+                            line, n = line[cut:], n + 1
+                    else:
+                        line = trial
+            body.config(height=max(1, min(14 if reason == "answer" else 8, n)))
             w.update_idletasks()
         except Exception:
             pass
@@ -105,7 +130,7 @@ class Popup:
         self._place(w)
         w.deiconify()
         self.win = w
-        self._hide_at = time.time() + (120 if reason == "not_typed" else 20)
+        self._hide_at = time.time() + {"not_typed": 120, "answer": 90}.get(reason, 20)
         self._watch()
 
     def _style_native(self, w):

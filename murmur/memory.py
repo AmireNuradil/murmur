@@ -127,6 +127,34 @@ class ScreenMemory:
                 "ORDER BY bm25(snaps_fts) LIMIT ?", (q, limit)).fetchall()
         return [{"ts": r[0], "app": r[1], "title": r[2], "snippet": r[3]} for r in rows]
 
+    def search_any(self, words, since=0.0, until=None, limit=12):
+        """Entries matching ANY of the words (prefix match), best first, inside a time window."""
+        words = [w for w in words if w]
+        if not words:
+            return []
+        q = " OR ".join(f'"{w}"*' for w in words)
+        with self._lock:
+            db = self._open()
+            rows = db.execute(
+                "SELECT s.ts, s.app, s.title, snippet(snaps_fts, 2, '', '', ' … ', 60) "
+                "FROM snaps_fts JOIN snaps s ON s.id = snaps_fts.rowid WHERE snaps_fts MATCH ? "
+                "AND s.ts >= ? AND s.ts <= ? ORDER BY bm25(snaps_fts) LIMIT ?",
+                (q, since, until or time.time() + 60, limit)).fetchall()
+        return [{"ts": r[0], "app": r[1], "title": r[2], "snippet": r[3]} for r in rows]
+
+    def timeline(self, since=0.0, until=None, limit=40):
+        """What you had open, oldest first: one line per window visit (time, app, title)."""
+        with self._lock:
+            db = self._open()
+            rows = db.execute("SELECT ts, app, title FROM snaps WHERE ts >= ? AND ts <= ? ORDER BY ts DESC LIMIT ?",
+                              (since, until or time.time() + 60, limit * 3)).fetchall()
+        out, last = [], None
+        for ts, app, title in reversed(rows):
+            if (app, title) != last:
+                out.append({"ts": ts, "app": app, "title": title})
+                last = (app, title)
+        return out[-limit:]
+
     def recent(self, minutes=60, limit=200):
         with self._lock:
             db = self._open()
