@@ -78,6 +78,9 @@ for model in sys.argv[2:]:
             ref = r["messages"][2]["content"]
             cfg.data["dictionary"] = terms
             cfg.data["app_styles"] = {"x.exe": style}
+            # the app's mode decides the style: Prompt mode always edits as "prompt", so every other style
+            # must be examined in Everyday mode (before this fix every set was graded as a prompt)
+            cfg.data["dictation_mode"] = "prompt" if style == "prompt" else "everyday"
             t = time.time()
             out, info = cl.process(text, {"app": "x.exe", "title": ""})
             times.append(time.time() - t)

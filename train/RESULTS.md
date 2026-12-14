@@ -127,3 +127,22 @@ Lessons:
 - Real web prompts are short typed questions; the user's dictations are long spoken thinking. Training
   toward short targets teaches the small model to shorten, which loses meaning. Four retrains (v5-v8)
   did not beat v3, so v3 stays, protected by the kept-share safety check.
+
+## Exam fix + private model (2026-12-14)
+
+- Bug: since the two modes existed, evaluate.py ran every set in the saved mode (Prompt), so everyday and
+  Russian sets were edited as prompts. Fixed: each row runs in Prompt mode only if its style is "prompt".
+  Re-run on all models (REAL barely moved - most REAL rows are prompt-style):
+
+| model | UNSEEN | REAL | PROMPT | RU |
+|---|---|---|---|---|
+| v3-15b | 93.3 | **73.0** | 75.2 | 85.1 |
+| v5-15b | 93.9 | 64.7 | 75.6 | 86.2 |
+| v6-15b | 90.6 | 72.2 | 76.1 | 87.9 |
+| v7-15b | 93.2 | 65.8 | 76.4 | 83.1 |
+| v8-15b | 92.9 | 69.2 | 73.1 | 87.1 |
+| v9p-15b (private: v3 + owner's 23 non-exam dictations, never published) | 93.4 | 66.8 | 75.7 | 84.3 |
+
+- Reading the outputs confirms the metric: v9p restructures into commands and invents small requests
+  ("decide whether to use Linux"). With 23 examples a 1.5B model copies the shape of the targets, not
+  the care. v3 stays; further gains likely need a bigger editor, not more data for the 1.5B.
