@@ -416,7 +416,10 @@ class _UIA:
         while True:
             done, box, job = self.q.get()
             try:
-                box.append(self._context() if job == "context" else self._focused())
+                if isinstance(job, tuple):                 # ("window", hwnd)
+                    box.append(self._window_text(job[1]))
+                else:
+                    box.append(self._context() if job == "context" else self._focused())
             except Exception:
                 box.append(None)
             done.set()
@@ -474,6 +477,47 @@ class _UIA:
                 self._call(tp, 2)
         finally:
             self._call(unk, 2)
+
+    def _window_text(self, hwnd, limit=20000):
+        """Visible text of a whole window: the page/document inside it (browsers, editors, chats) plus
+        the focused control. Password fields are never read. None if UI Automation has nothing."""
+        if not self.auto:
+            return None
+        PP = ctypes.POINTER(ctypes.c_void_p)
+        root = ctypes.c_void_p()
+        if self._call(self.auto, 6, ctypes.c_void_p(hwnd), ctypes.byref(root), argtypes=(ctypes.c_void_p, PP)) != 0 \
+                or not root:                                         # ElementFromHandle
+            return None
+        parts = []
+        try:
+            cond, doc = ctypes.c_void_p(), ctypes.c_void_p()
+            v = _VARIANT(); v.vt = 3; v.val = _UIA_DOCUMENT                 # ControlType == Document
+            if self._call(self.auto, 23, 30003, v, ctypes.byref(cond), argtypes=(ctypes.c_int, _VARIANT, PP)) == 0 and cond:
+                try:                                                     # CreatePropertyCondition
+                    if self._call(root, 5, 4, cond, ctypes.byref(doc), argtypes=(ctypes.c_int, ctypes.c_void_p, PP)) == 0 \
+                            and doc:                                     # FindFirst(TreeScope_Descendants)
+                        try:
+                            if not self._prop(doc, 30019):
+                                parts.append(self._visible_text(doc, limit) if self._prop(doc, 30040) else "")
+                        finally:
+                            self._call(doc, 2)
+                finally:
+                    self._call(cond, 2)
+            if not any(parts) and self._prop(root, 30040):
+                parts.append(self._visible_text(root, limit))
+        finally:
+            self._call(root, 2)
+        if user32.GetForegroundWindow() == hwnd:        # the focused box belongs to this window only then
+            focused = self._context(4000) or {}
+            if not focused.get("password"):
+                parts.append(focused.get("value", ""))
+        text = "\n".join(p for p in parts if p)
+        return text[:limit]
+
+    def window_text(self, hwnd, timeout=1.5):
+        done, box = threading.Event(), []
+        self.q.put((done, box, ("window", hwnd)))
+        return box[0] if done.wait(timeout) else None
 
     def _context(self, limit=6000):
         """What the focused control shows: its value (text box content) and its visible text.

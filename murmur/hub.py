@@ -31,15 +31,18 @@ class Hub:
         self.cfg = ctl.cfg
         self.win = None
 
-    def show(self):
+    def show(self, tab=None):
         if self.win is not None and self.win.winfo_exists():
             self.win.deiconify()
             self.win.lift()
             self.win.focus_force()
             self._refresh_home()
             self._refresh_history()
-            return
-        self._build()
+        else:
+            self._build()
+        if tab == "memory":
+            self.nb.select(self.mem_tab)
+            self.mem_q.focus_set()
 
     # ------------------------------------------------------------------ build
     def _build(self):
@@ -67,6 +70,7 @@ class Hub:
         self._tab_dictionary(nb)
         self._tab_snippets(nb)
         self._tab_styles(nb)
+        self._tab_memory(nb)
         self._tab_settings(nb)
 
     # ------------------------------------------------------------------ home
@@ -320,6 +324,82 @@ class Hub:
         self._toast("Styles saved")
 
     # ------------------------------------------------------------------ settings
+    # ------------------------------------------------------------------ memory
+    def _tab_memory(self, nb):
+        mem = self.ctl.memory
+        f = self.mem_tab = ttk.Frame(nb, padding=PAD)
+        nb.add(f, text="  Memory  ")
+        top = ttk.Frame(f)
+        top.pack(fill="x")
+        self.mem_on = tk.BooleanVar(value=bool(self.cfg.get("screen_memory")))
+
+        def toggle():
+            self.cfg.update(screen_memory=bool(self.mem_on.get()))
+            self._mem_status()
+        ttk.Checkbutton(top, text="Remember the text I see on screen", variable=self.mem_on,
+                        command=toggle).pack(side="left")
+        ttk.Button(top, text="Delete everything", command=self._mem_forget).pack(side="right")
+        ttk.Button(top, text="Pause 1 hour", command=lambda: (mem.pause(60), self._mem_status())).pack(side="right", padx=4)
+        ttk.Label(f, text="Only text, no screenshots · only when you switch windows or keep working · stays on this PC, "
+                          "encrypted for your Windows account · never password fields, private/incognito windows or "
+                          "password managers · deleted after " + str(self.cfg.get("memory_days", 14)) + " days",
+                  style="Cap.TLabel", wraplength=800).pack(anchor="w", pady=(4, 0))
+        self.mem_stat = ttk.Label(f, style="Cap.TLabel")
+        self.mem_stat.pack(anchor="w", pady=(2, PAD))
+        row = ttk.Frame(f)
+        row.pack(fill="x")
+        self.mem_q = ttk.Entry(row)
+        self.mem_q.pack(side="left", fill="x", expand=True)
+        self.mem_q.bind("<Return>", lambda e: self._mem_search())
+        ttk.Button(row, text="Search", command=self._mem_search).pack(side="left", padx=(4, 0))
+        box = ttk.Frame(f)
+        box.pack(fill="both", expand=True, pady=(PAD, 0))
+        self.mem_out = tk.Text(box, wrap="word", font=("Segoe UI", 10), relief="flat", bg="#fafafa")
+        sb = ttk.Scrollbar(box, command=self.mem_out.yview)
+        self.mem_out.configure(yscrollcommand=sb.set, state="disabled")
+        sb.pack(side="right", fill="y")
+        self.mem_out.pack(side="left", fill="both", expand=True)
+        self.mem_out.tag_configure("head", font=("Segoe UI", 9), foreground="#666")
+        self.mem_out.tag_configure("hit", background="#fff3a0")
+        self._mem_status()
+
+    def _mem_status(self):
+        mem = self.ctl.memory
+        try:
+            st = mem.stats()
+        except Exception as e:
+            st = {"entries": 0, "mb": 0, "since": None}
+        state = "on" if self.cfg.get("screen_memory") else "off"
+        if self.cfg.get("screen_memory") and mem.paused_until > datetime.datetime.now().timestamp():
+            state = "paused until " + datetime.datetime.fromtimestamp(mem.paused_until).strftime("%H:%M")
+        since = datetime.datetime.fromtimestamp(st["since"]).strftime("%d %b %H:%M") if st.get("since") else "—"
+        self.mem_stat.configure(text=f"Memory is {state} · {st['entries']} entries since {since} · {st['mb']} MB")
+
+    def _mem_search(self):
+        q = self.mem_q.get().strip()
+        out = self.mem_out
+        out.configure(state="normal")
+        out.delete("1.0", "end")
+        hits = self.ctl.memory.search(q) if q else []
+        if q and not hits:
+            out.insert("end", "Nothing found." + ("" if self.cfg.get("screen_memory") else
+                                                  "  (Memory is off — tick the box above to start remembering.)"))
+        for h in hits:
+            when = datetime.datetime.fromtimestamp(h["ts"]).strftime("%a %d %b %H:%M")
+            out.insert("end", f"{when} · {h['app']} · {h['title'][:90]}\n", "head")
+            for i, part in enumerate(re.split(r"\[|\]", h["snippet"])):
+                out.insert("end", part, "hit" if i % 2 else ())
+            out.insert("end", "\n\n")
+        out.configure(state="disabled")
+        self._mem_status()
+
+    def _mem_forget(self):
+        if messagebox.askyesno("Murmur", "Delete everything Murmur remembered from your screen?\n"
+                                         "This cannot be undone.", parent=self.win):
+            self.ctl.memory.forget_all()
+            self._mem_status()
+            self._toast("Screen memory deleted")
+
     def _tab_settings(self, nb):
         outer = ttk.Frame(nb, padding=PAD)
         nb.add(outer, text="  Settings  ")

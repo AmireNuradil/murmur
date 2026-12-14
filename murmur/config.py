@@ -100,6 +100,10 @@ DEFAULTS = {
     "sounds": True,
     "show_idle_pill": True,
     "popup_when_no_textbox": True,     # nowhere to type (desktop, a list had focus): show a Copy / Insert card
+    "screen_memory": False,            # remember the text you saw (local, encrypted, opt-in) — Hub > Memory
+    "memory_days": 14,                 # delete remembered text after this many days
+    "memory_active_seconds": 45,       # re-read the window you stay in at most this often
+    "memory_exclude_titles": [],       # windows whose title contains any of these are never remembered
     "context_from_window": True,       # read the focused window's text to spell names/terms right (never stored)
     "mic_keep_warm_seconds": 60,       # keep the mic open this long after a dictation: next press is instant (-1 = always)
     "mic_preroll_seconds": 0.3,        # with a warm mic, include this much audio from just before the press

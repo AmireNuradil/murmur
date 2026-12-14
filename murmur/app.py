@@ -64,6 +64,8 @@ class Controller:
         self.sounds = Sounds(cfg)
         self.recorder = Recorder(cfg, on_level=self.overlay.push_level, on_live=self._mic_live)
         self.hotkeys = HotkeyEngine(cfg, self)
+        from .memory import ScreenMemory
+        self.memory = ScreenMemory(cfg)
         self.hub = Hub(self)
         self.mouse = MouseButtons(self.hotkeys.mouse_events)
         self.jobs = queue.Queue()
@@ -110,6 +112,7 @@ class Controller:
         threading.Thread(target=self._load_models, daemon=True, name="loader").start()
         threading.Thread(target=self._worker, daemon=True, name="worker").start()
         threading.Thread(target=self._janitor, daemon=True, name="janitor").start()
+        self.memory.start()
         self.hotkeys.start()
         self._configure_mouse()
         self.mouse.start()
@@ -469,6 +472,13 @@ class Controller:
                                  checked=(lambda pos: lambda it: ctl.cfg.get("indicator_position") == pos)(pos))
                 for pos in ("bottom", "top", "left", "right", "bottom-left", "bottom-right", "top-left", "top-right")])),
             pystray.MenuItem("Pause (hotkeys + mouse buttons)", toggle_pause, checked=lambda it: ctl.hotkeys.paused),
+            pystray.MenuItem("Screen memory", pystray.Menu(
+                pystray.MenuItem("Remember what I see", lambda i, it: ctl.cfg.update(
+                    screen_memory=not ctl.cfg.get("screen_memory")), checked=lambda it: bool(ctl.cfg.get("screen_memory"))),
+                pystray.MenuItem("Pause for 1 hour", lambda i, it: ctl.memory.pause(60),
+                                 checked=lambda it: ctl.memory.paused_until > time.time()),
+                pystray.MenuItem("Resume", lambda i, it: ctl.memory.pause(0)),
+                pystray.MenuItem("Search… (Hub)", lambda i, it: ctl.ui(ctl.hub.show, "memory")))),
             pystray.Menu.SEPARATOR,
             pystray.MenuItem("Open data folder", lambda i, it: os.startfile(DATA)),
             pystray.MenuItem("Quit Murmur", lambda i, it: ctl.quit()),
@@ -478,6 +488,7 @@ class Controller:
 
     def quit(self):
         try:
+            self.memory.stop()
             self.llm.stop_server()
             self.mouse.stop()
             self.recorder.shutdown()
