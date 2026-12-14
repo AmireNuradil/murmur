@@ -159,3 +159,13 @@ Lessons:
   (Ollama 0.40 only quantizes safetensors imports).
 - Much better Russian; on the owner's English dictations it sometimes drops or changes a point. v3 stays.
 - Qwen2.5-3B is under the Qwen Research License (non-commercial), unlike the Apache-2.0 1.5B: not uploaded.
+
+## v11 (1.5B, prompt targets rewritten to keep the speaker's voice)
+
+| model | UNSEEN | REAL | PROMPT | RU | words kept |
+|---|---|---|---|---|---|
+| v3 | 93.3 | 73.0 | 75.2 | 85.1 | 92.0% (0 fallbacks) |
+| v11 | 93.4 | 69.1 | 72.0 | 86.8 | 86.6% (3/40 fallbacks) |
+
+Better Russian, but worse on the user's real dictations and Prompt mode, and it dropped meaning more often.
+v3 stays.
