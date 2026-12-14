@@ -146,3 +146,16 @@ Lessons:
 - Reading the outputs confirms the metric: v9p restructures into commands and invents small requests
   ("decide whether to use Linux"). With 23 examples a 1.5B model copies the shape of the targets, not
   the care. v3 stays; further gains likely need a bigger editor, not more data for the 1.5B.
+
+## v10: 3B editor (Qwen2.5-3B-Instruct, QLoRA on 8 GB, general data) (2026-12-14)
+
+| model | UNSEEN | REAL | PROMPT | RU | kept (worst) | avg ms | VRAM |
+|---|---|---|---|---|---|---|---|
+| v3-15b | 93.3 | 73.0 | 75.2 | 85.1 | 92.0% (50%) | 190 | 1.66 GB |
+| v10-3b (Q4_K_M) | 92.9 | 72.1 | 75.0 | **89.0** | 89.8% (64%) | 230 | 2.1 GB |
+
+- Training: final_3b.py (NF4 4-bit base, bf16 LoRA r16, 3 epochs, peak 3.9 GB, ~42 min/epoch, resumable
+  per epoch, live quiet mode via train/quiet.txt), merged on CPU in bf16, f16 GGUF -> llama-quantize Q4_K_M
+  (Ollama 0.40 only quantizes safetensors imports).
+- Much better Russian; on the owner's English dictations it sometimes drops or changes a point. v3 stays.
+- Qwen2.5-3B is under the Qwen Research License (non-commercial), unlike the Apache-2.0 1.5B: not uploaded.

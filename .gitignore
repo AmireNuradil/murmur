@@ -25,3 +25,4 @@ train/finish_v3.sh
 train/datasets_raw/
 train/datasets_raw/
 train/data_v5/
+train/quiet.txt
