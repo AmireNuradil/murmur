@@ -644,6 +644,8 @@ def text_target():
     _last_target["class"] = buf.value
     if buf.value in _SHELL_CLASSES:
         return "no"
+    if buf.value == "ApplicationFrameWindow":    # Store apps: the frame hides the real focus
+        return "unknown"
     gti = GUITHREADINFO(cbSize=ctypes.sizeof(GUITHREADINFO))
     tid = user32.GetWindowThreadProcessId(hwnd, None)
     if user32.GetGUIThreadInfo(tid, ctypes.byref(gti)) and gti.hwndCaret:
@@ -663,8 +665,9 @@ def text_target():
     if t in (_UIA_EDIT, _UIA_COMBO) and f.get("readonly") is not True:
         return "yes"
     if buf.value.startswith(("Chrome_WidgetWin", "MozillaWindowClass")) or "WebView" in buf.value:
-        # browsers / Electron apps: only sure when the web page itself (read-only) has focus
-        return "no" if (t == _UIA_DOCUMENT and f.get("value") and f.get("readonly")) else "unknown"
+        # browsers / Electron apps (Chrome, Claude, Discord...): their text boxes often look like a
+        # read-only page to Windows, so never claim there is nowhere to type (no card while typing)
+        return "unknown"
     if f.get("text") and t != _UIA_DOCUMENT:
         return "unknown"                   # terminals and custom editors expose text this way
     if t == _UIA_DOCUMENT:

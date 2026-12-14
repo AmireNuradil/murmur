@@ -63,7 +63,7 @@ DEFAULTS = {
     "remove_fillers": True,
     "spoken_newlines": True,       # "new line" / "new paragraph"
     "press_enter_phrases": ["press enter"],  # say at the end to auto-send
-    "add_trailing_space": True,
+    "add_trailing_space": False,
 
     # per-app tone (process name -> style) and window-title keywords (for browsers)
     "app_styles": {

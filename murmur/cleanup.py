@@ -463,8 +463,11 @@ class Cleaner:
         return self.cfg.get("default_style", "neutral")
 
     def hotwords(self):
-        words = relevant_terms([w for w in (self.cfg.get("dictionary") or []) if w.strip()] + self._ctx_terms, text) \
-            if self._ctx_terms else [w for w in (self.cfg.get("dictionary") or []) if w.strip()]
+        # Whisper gets only your own dictionary (window words go to the editor, which checks them
+        # against what you said); "Murmur" helps it hear the Ask-mode wake word
+        words = [w for w in (self.cfg.get("dictionary") or []) if w.strip()]
+        if self.cfg.get("ask_mode", True):
+            words.append("Murmur")
         words += [v for v in (self.cfg.get("replacements") or {}).values() if v.strip()]
         return ", ".join(dict.fromkeys(words))[:600] or None
 
