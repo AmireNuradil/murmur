@@ -26,3 +26,4 @@ train/datasets_raw/
 train/datasets_raw/
 train/data_v5/
 train/quiet.txt
+*.bak
