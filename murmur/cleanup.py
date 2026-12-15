@@ -212,6 +212,10 @@ _KEEP_SKIP = set((
     "сто двести триста пятьсот тысяча тысячи тысяч миллион процентов рублей долларов").split())
 
 
+FILLERS_SHOWN = set("um uh uhm erm hmm like so you know actually basically literally kinda sorta "
+                    "ну э эм типа короче вот как бы значит".split())
+
+
 def _content(t):
     return [w[:5] for w in re.findall(r"\w+", t.lower()) if len(w) > 3 and w not in _KEEP_SKIP and not w.isdigit()]
 

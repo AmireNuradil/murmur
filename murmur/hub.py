@@ -7,6 +7,7 @@ from tkinter import messagebox, ttk
 
 from .config import STYLES
 from . import startup, winapi
+from .history import audio_path
 
 PAD = 10
 
@@ -48,7 +49,7 @@ class Hub:
     def _build(self):
         w = self.win = tk.Toplevel(self.ctl.root)
         w.title("Murmur — Hub")
-        w.geometry("860x620")
+        w.geometry("880x680")
         w.minsize(700, 480)
         try:
             w.iconphoto(True, self.ctl.tray_photo())
@@ -128,29 +129,43 @@ class Hub:
 
         pw = ttk.PanedWindow(f, orient="vertical")
         pw.pack(fill="both", expand=True, pady=PAD)
-        cols = ("when", "app", "style", "text")
-        tv = self.tv = ttk.Treeview(pw, columns=cols, show="headings", height=12)
-        for c, wd in zip(cols, (120, 110, 70, 520)):
-            tv.heading(c, text=c.title())
-            tv.column(c, width=wd, stretch=(c == "text"))
+        cols = ("when", "app", "style", "audio", "text")
+        tv = self.tv = ttk.Treeview(pw, columns=cols, show="headings", height=6)
+        for c, wd in zip(cols, (110, 100, 70, 44, 500)):
+            tv.heading(c, text="" if c == "audio" else c.title())
+            tv.column(c, width=wd, stretch=(c == "text"), anchor="center" if c == "audio" else "w")
         tv.bind("<<TreeviewSelect>>", self._on_select)
+        tv.bind("<Double-1>", lambda e: self._play())
         pw.add(tv, weight=3)
 
         detail = ttk.Frame(pw)
-        pw.add(detail, weight=2)
-        ttk.Label(detail, text="Final text (edit and press “Learn from my fix” to teach Murmur):",
-                  style="Cap.TLabel").pack(anchor="w")
-        self.detail = tk.Text(detail, height=5, wrap="word", font=("Segoe UI", 10))
-        self.detail.pack(fill="both", expand=True)
-        self.raw_lbl = ttk.Label(detail, text="", style="Cap.TLabel", wraplength=800, justify="left")
-        self.raw_lbl.pack(anchor="w", pady=4)
+        pw.add(detail, weight=3)
         btns = ttk.Frame(detail)
-        btns.pack(fill="x")
+        btns.pack(fill="x", side="bottom", pady=(4, 0))
         ttk.Button(btns, text="Copy", command=self._copy_sel).pack(side="left")
         ttk.Button(btns, text="Copy raw", command=lambda: self._copy_sel(raw=True)).pack(side="left", padx=6)
         ttk.Button(btns, text="Learn from my fix", command=self._learn).pack(side="left")
         ttk.Button(btns, text="Delete", command=self._delete_sel).pack(side="right")
         ttk.Button(btns, text="Clear all history", command=self._clear_all).pack(side="right", padx=6)
+        head = ttk.Frame(detail)
+        head.pack(fill="x")
+        self.play_btn = ttk.Button(head, text="▶ Play", width=9, command=self._play, state="disabled")
+        self.play_btn.pack(side="left")
+        self.diff_lbl = ttk.Label(head, text="Select a dictation to review it", style="Cap.TLabel")
+        self.diff_lbl.pack(side="left", padx=PAD)
+        ttk.Label(detail, text="What you said → what was typed   (red = removed, green = added)",
+                  style="Cap.TLabel").pack(anchor="w", pady=(6, 0))
+        self.diff = tk.Text(detail, height=4, wrap="word", font=("Segoe UI", 10), relief="flat", bg="#fafafa")
+        self.diff.tag_configure("del", foreground="#c62828", overstrike=True)
+        self.diff.tag_configure("ins", foreground="#1b7f3b", background="#e6f4ea")
+        self.diff.configure(state="disabled")
+        self.diff.pack(fill="both", expand=True)
+        ttk.Label(detail, text="Final text (edit and press “Learn from my fix” to teach Murmur):",
+                  style="Cap.TLabel").pack(anchor="w", pady=(6, 0))
+        self.detail = tk.Text(detail, height=3, wrap="word", font=("Segoe UI", 10))
+        self.detail.pack(fill="both", expand=True)
+        self.raw_lbl = ttk.Label(detail, text="", style="Cap.TLabel", wraplength=800, justify="left")
+        self.raw_lbl.pack(anchor="w", pady=4)
         self._rows = {}
         self._refresh_history()
 
@@ -168,6 +183,7 @@ class Hub:
             when = datetime.datetime.fromtimestamp(e.get("ts", 0)).strftime("%d %b %H:%M")
             iid = self.tv.insert("", "end", values=(when, e.get("app", ""),
                                                      e.get("style", e.get("mode", "")),
+                                                     "▶" if audio_path(e.get("audio")) else "",
                                                      e.get("text", "").replace("\n", " ⏎ ")[:300]))
             self._rows[iid] = (idx, e)
             if len(self._rows) >= 1000:
@@ -182,10 +198,71 @@ class Hub:
         if not r:
             return
         _, e = r
+        self._stop()
         self.detail.delete("1.0", "end")
         self.detail.insert("1.0", e.get("text", ""))
-        extra = f"   ·   {e.get('stt_seconds', '?')}s speech + {e.get('llm_seconds', 0)}s AI" if e.get("stt_seconds") else ""
-        self.raw_lbl.config(text="Heard: " + e.get("raw", "") + extra)
+        extra = f"{e.get('stt_seconds', '?')}s speech + {e.get('llm_seconds', 0)}s AI" if e.get("stt_seconds") else ""
+        self.raw_lbl.config(text=extra)
+        self.play_btn.config(state="normal" if audio_path(e.get("audio")) else "disabled", text="▶ Play")
+        self._show_diff(e.get("raw", ""), e.get("text", ""), e)
+
+    def _show_diff(self, said, typed, e):
+        """Word-level changes from what Whisper heard to what was typed."""
+        tok = lambda s: re.findall(r"\S+|\n", s)
+        key = lambda w: re.sub(r"[^\w]", "", w.lower())
+        a, b = tok(said), tok(typed)
+        sm = difflib.SequenceMatcher(None, [key(x) for x in a], [key(x) for x in b], autojunk=False)
+        d = self.diff
+        d.configure(state="normal")
+        d.delete("1.0", "end")
+        removed = added = 0
+
+        def put(words, tag=()):
+            for w in words:
+                d.insert("end", w if w == "\n" else w + " ", tag)
+        for op, i1, i2, j1, j2 in sm.get_opcodes():
+            if op == "equal":
+                put(b[j1:j2])
+            else:
+                spoken = [w for w in a[i1:i2] if key(w)]
+                if spoken:
+                    put(spoken, "del")
+                    removed += len(spoken)
+                if j2 > j1:
+                    put(b[j1:j2], "ins")
+                    added += sum(1 for w in b[j1:j2] if key(w))
+        d.configure(state="disabled")
+        from .cleanup import kept_share, FILLERS_SHOWN
+        fillers = sum(1 for w in a if key(w) in FILLERS_SHOWN) - sum(1 for w in b if key(w) in FILLERS_SHOWN)
+        secs = f"{e.get('duration', 0):.0f}s · " if e.get("duration") else ""
+        if not said.strip() or e.get("style") == "ask":
+            self.diff_lbl.config(text=secs + ("Ask mode: the card showed an answer" if e.get("style") == "ask" else ""))
+            return
+        keep = kept_share(typed, said)
+        self.diff_lbl.config(text=f"{secs}meaning kept {100 * keep:.0f}%"
+                                  f"{' · ' + str(max(0, fillers)) + ' fillers removed' if fillers > 0 else ''} · "
+                                  f"{removed} words removed · {added} added"
+                                  + ("   ⚠ check this one" if keep < 0.6 else ""))
+
+    def _play(self):
+        import winsound
+        r = self._selected()
+        p = audio_path(r[1].get("audio")) if r else ""
+        if not p:
+            return
+        if self.play_btn.cget("text").startswith("■"):
+            self._stop()
+            return
+        winsound.PlaySound(p, winsound.SND_FILENAME | winsound.SND_ASYNC | winsound.SND_NODEFAULT)
+        self.play_btn.config(text="■ Stop")
+        ms = int(1000 * (r[1].get("duration") or 1)) + 300
+        self.win.after(ms, lambda: self.play_btn.winfo_exists() and self.play_btn.config(text="▶ Play"))
+
+    def _stop(self):
+        import winsound
+        winsound.PlaySound(None, 0)
+        if hasattr(self, "play_btn") and self.play_btn.winfo_exists():
+            self.play_btn.config(text="▶ Play")
 
     def _copy_sel(self, raw=False):
         r = self._selected()

@@ -103,6 +103,9 @@ DEFAULTS = {
     "ask_mode": True,                  # start a dictation with "Murmur, ..." to ask instead of type
     "ask_model": "qwen3.5:9b-q4_K_M",  # your own Ollama model, hard-linked into Murmur's private server
     "ask_keep_alive": "30s",           # unload it this soon after answering
+    "keep_audio": True,                # keep recordings for History > review (local only)
+    "audio_keep_days": 7,              # ...for this many days
+    "audio_max_mb": 500,               # ...and at most this much disk
     "screen_memory": False,            # remember the text you saw (local, encrypted, opt-in) — Hub > Memory
     "memory_days": 14,                 # delete remembered text after this many days
     "memory_active_seconds": 45,       # re-read the window you stay in at most this often

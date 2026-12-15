@@ -324,8 +324,16 @@ class Controller:
             winapi.text_target()   # warm up UI Automation (first call ~60 ms)
         except Exception:
             log.exception("uia warm-up")
+        last_prune = 0.0
         while True:
             time.sleep(30)
+            if time.time() - last_prune > 3600:
+                last_prune = time.time()
+                try:
+                    from .history import prune_audio
+                    prune_audio(float(self.cfg.get("audio_keep_days", 7)), float(self.cfg.get("audio_max_mb", 500)))
+                except Exception:
+                    log.exception("audio prune")
             try:
                 mins = float(self.cfg.get("whisper_idle_unload_min", 30) or 0)
                 if mins > 0 and self.stt.loaded and self.stt.device == "cuda" and not self.recorder.active \
@@ -391,7 +399,10 @@ class Controller:
 
         entry = dict(mode=job.mode, app=(job.ctx or {}).get("app", ""), raw=raw,
                      duration=round(dur, 2), language=info.get("language"),
-                     stt_seconds=info.get("stt_seconds"))
+                     stt_seconds=info.get("stt_seconds"), ts=time.time())
+        if self.cfg.get("keep_audio", True) and self.cfg.get("keep_history", True):
+            from .history import save_audio
+            entry["audio"] = save_audio(audio, entry["ts"])
         enter = False
         question = self.asker.wake(raw) if job.mode != "command" and self.cfg.get("ask_mode", True) else None
         if question:                       # "Murmur, ..." -> answer in the card, type nothing
