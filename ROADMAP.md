@@ -65,6 +65,16 @@ to make Prompt mode understand what "this", "that error", "the function above" r
   (guest mode rules: never while your own models are on the GPU). Optional: any API model you choose.
 - Budget: 0 at idle; while answering it borrows the GPU like today's editor.
 
+### Phase 3b - Ask mode actions
+**Status: done (2026-12-15).**
+- "Murmur, open YouTube / Telegram / my downloads / that Kubernetes page from this morning": sites, Start-menu
+  apps, folders, and links from screen memory (the model picks the page when words don't match, e.g. a Russian
+  request for an English page title). Opening is harmless, so it just happens.
+- "Murmur, google ...": web search in the browser.
+- "Murmur, reply / write / translate ...": a draft from the whole window (chat, email), written as the user,
+  shown on the card; it only goes into the app when you press Insert.
+- History review: replay each dictation, see what was heard vs typed (removed/added words, meaning kept %).
+
 ### Phase 4 - Learning (Hermes-style)
 **Status: done (2026-12-14), explicit only: "Murmur, remember that ..." / "Murmur, forget ...", Hub > About me. A guessed note is only deleted after you click Forget.**
 - After a session the agent proposes what to remember ("you call Counter-Strike 2 'CS2'", "you want short answers");

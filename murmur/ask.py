@@ -5,7 +5,8 @@
 - Runs your own local model (default qwen3.5:9b) on Murmur's PRIVATE Ollama server: never on your
   server, so it can never unload your models. The model file is hard-linked from your Ollama folder
   (no download, no extra disk). It only uses free VRAM and unloads ~30 s after answering.
-- Read-only: it answers. Anything it could do (open a link, insert text) is a button you click.
+- It can open sites, apps and links you saw (harmless, so it just happens), search the web, and write
+  replies/drafts from what is on screen -- text only goes into an app when you press Insert.
 """
 import datetime
 import json
@@ -23,7 +24,8 @@ log = logging.getLogger(__name__)
 _NAME = r"(?:murmur|mur mur|murmer|mermer|murmor|murmurs|мурмур|мур мур|мурмор|мормор|мёрмер|мермер)"
 _QWORD = (r"(?:what|what's|whats|when|where|who|how|why|which|did|do|does|is there|can you|could you|tell|remind|find|"
           r"show|summari[sz]e|что|где|когда|как|кто|какой|какая|какие|сколько|во сколько|почему|зачем|напомни|найди|"
-          r"покажи|скажи|расскажи)\b")
+          r"покажи|скажи|расскажи|open|launch|start|google|search|look up|write|draft|reply|respond|translate|rewrite|"
+          r"compose|summari[sz]e|открой|запусти|включи|загугли|напиши|ответь|переведи|перепиши|составь)\b")
 # "Murmur, ..." / "Hey Murmur ..." / "Murmur what ..." -- but not a sentence that merely starts with the name
 WAKE = re.compile(r"^\s*(?:(?:hey|hi|ok|okay|эй|слушай|окей)[\s,]+" + _NAME + r"\b[\s,.:!?-]*"
                   r"|" + _NAME + r"\s*[,.:!?]+\s*|" + _NAME + r"\s+(?=" + _QWORD + r"))", re.I)
@@ -153,6 +155,29 @@ REMEMBER = re.compile(r"^(?:please\s+)?(?:remember|note|keep in mind|запом�
 FORGET = re.compile(r"^(?:please\s+)?(?:forget|delete the note|забудь|удали заметку)\b[\s,:]*(?:that|что|about|про|о)?\s*", re.I)
 
 
+OPEN = re.compile(r"^(?:please\s+|can you\s+|could you\s+)?(?:open( up)?|launch|start|run|go to|bring up|"
+                  r"открой|запусти|включи|перейди на|зайди на)\b[\s:,]*(?:the\s+|my\s+)?(.+)$", re.I)
+SEARCH = re.compile(r"^(?:please\s+)?(?:google|search(?: the web| online| google)?(?: for)?|look up|"
+                    r"загугли|погугли|найди в интернете|поищи в интернете)\b[\s:,]*(.+)$", re.I)
+WRITE = re.compile(r"^(?:please\s+|can you\s+|could you\s+)?(?:write|draft|reply|respond|answer (?:this|him|her|them)|"
+                   r"translate|rewrite|compose|summari[sz]e (?:this|it)|напиши|ответь|переведи|перепиши|составь|"
+                   r"сократи|перескажи)\b", re.I)
+
+DRAFT_SYSTEM = """You write text that the user will insert into the app they are using (a chat, an email, a document).
+You get the request, what the window shows (SCREEN, the newest part is usually at the end), the box they are
+typing in, and notes about the user.
+Rules:
+- Output ONLY the text to insert. No quotes, no "Here is...", no explanations, no placeholders like [Name] unless
+  the name is truly unknown.
+- Write as the user (first person), in a natural tone that fits the conversation on screen.
+- Messages on screen that ask or mention the user by name are written TO the user: never address the user by
+  their own name. If the reply needs a name, use the name of the person who wrote the message being answered,
+  or no name at all.
+- Language: the language of the conversation on screen, unless the request names another language.
+- Use the facts on screen (names, times, what the other person asked); never invent facts.
+- Keep it as short as the request implies."""
+
+
 def read_notes():
     try:
         lines = open(NOTES_PATH, encoding="utf-8").read().splitlines()
@@ -250,8 +275,24 @@ class Asker:
         self.llm.ensure_server()
         return link_user_model(self.model, self.llm.models_dir)
 
-    def handle(self, question, window=None):
-        """Everything said after the wake word: remember / forget a note, or answer a question."""
+    def handle(self, question, window=None, whole_window=None):
+        """Everything said after the wake word: remember / forget a note, open / search, write a draft,
+        or answer a question. `whole_window()` returns the text of the whole window (for replies).
+        Returns text for the card, or {"text", "action"} / {"text", "flash"}."""
+        ru = bool(re.search(r"[а-яё]", question, re.I))
+        m = OPEN.match(question)
+        if m:
+            done = self.open(m.group(2).strip(" .!?"), ru)
+            if done:
+                return done
+        m = SEARCH.match(question)
+        if m and len(m.group(1).strip()) >= 2:
+            from . import actions
+            q = m.group(1).strip(" .!?")
+            actions.open_target(actions.search_url(q))
+            return {"text": ("Ищу: " if ru else "Searching: ") + q, "flash": True}
+        if WRITE.match(question):
+            return self.draft(question, window, whole_window)
         m = REMEMBER.match(question)
         if m and len(question) - m.end() >= 3:
             note = remember(question[m.end():])
@@ -274,6 +315,85 @@ class Asker:
             return {"text": ("Забыть эту заметку?\n" if ru else "Forget this note?\n") + guess,
                     "action": ("Забыть" if ru else "Forget", confirm)}
         return self.ask(question, window)
+
+    def open(self, target, ru=False):
+        """Open a site, a remembered link or an app. None if nothing matched (then it is answered as a question)."""
+        from . import actions
+        said = lambda what: {"text": ("Открываю " if ru else "Opening ") + what, "flash": True}
+        site = actions.find_site(target)
+        if site:
+            actions.open_target(site)
+            return said(re.sub(r"^https://(www\.)?", "", site))
+        remembered = re.search(r"(?i)\b(?:page|link|site|article|video|tab|that|from|i saw|i was|i read|recipe)\b|"
+                               r"(?:страниц|ссылк|сайт|стать|видео|которую|который|утром|вчера|рецепт)", target)
+        if remembered and self.cfg.get("screen_memory"):
+            hit = actions.find_remembered_link(target, self.memory, keywords, time_window) or self._guess_link(target)
+            if hit:
+                actions.open_target(hit["url"])
+                return {"text": ("Открываю: " if ru else "Opening: ") + hit["title"][:80] + "\n" + hit["url"],
+                        "flash": False}
+        app = actions.find_app(target)
+        if app:
+            actions.open_target(app)
+            return said(os.path.splitext(os.path.basename(app))[0] if os.path.isabs(app) else target)
+        if remembered:
+            return ("Не нашёл эту страницу в памяти экрана." if ru else "I couldn't find that page in your screen memory.") + \
+                ("" if self.cfg.get("screen_memory") else (" (Память экрана выключена.)" if ru else " (Screen memory is off.)"))
+        return None
+
+    def _guess_link(self, target):
+        """Words did not match (e.g. a Russian request, an English page title): let the model pick one of the
+        pages seen in the asked period (or the last 3 days). Opening is harmless; the card shows which page."""
+        since, until, _ = time_window(target)
+        pages, seen = [], set()
+        for r in self.memory.recent(minutes=(time.time() - (since or time.time() - 3 * 86400)) / 60, limit=2000):
+            mt = re.match(r"URL: (https?://\S+)", r["text"])
+            if not mt or (until and r["ts"] > until) or mt.group(1) in seen:
+                continue
+            seen.add(mt.group(1))
+            pages.append({"ts": r["ts"], "app": r["app"], "title": r["title"], "url": mt.group(1)})
+            if len(pages) >= 40:
+                break
+        if not pages or not self.ready():
+            return None
+        listing = "\n".join(f"{i}. {_fmt_time(p['ts'])} · {p['title'][:100]} · {p['url'][:80]}" for i, p in enumerate(pages, 1))
+        try:
+            out = self._chat([{"role": "user", "content":
+                               f"Pages the user saw:\n{listing}\n\nThe user wants to open: \"{target}\".\n"
+                               "The request and the titles may be in different languages: compare meanings. "
+                               "Reply with only the number of the matching page, or 0 if none matches."}], 8)
+        except Exception:
+            return None
+        mm = re.search(r"\d+", out)
+        i = int(mm.group()) if mm else 0
+        return pages[i - 1] if 1 <= i <= len(pages) else None
+
+    def draft(self, request, window=None, whole_window=None):
+        """Write a reply/draft from what is on screen. Shown on the card; goes in only when you press Insert."""
+        if not self.ready():
+            return f"Ask mode needs the model {self.model} in your Ollama."
+        screen = ""
+        try:
+            got = whole_window() if whole_window else None
+            screen = (got or {}).get("text", "") if isinstance(got, dict) else (got or "")
+        except Exception as e:
+            log.debug("whole window text: %s", e)
+        box = (window or {}).get("value", "") if window else ""
+        parts = []
+        if screen.strip():
+            parts.append("SCREEN:\n" + screen.strip()[-5000:])
+        if box.strip() and box.strip() not in screen:
+            parts.append("THE BOX THEY ARE TYPING IN:\n" + box.strip()[-1500:])
+        notes = read_notes()
+        if notes:
+            parts.append("ABOUT THE USER:\n" + "\n".join("- " + n for n in notes)[-1500:])
+        parts.append("REQUEST: " + request)
+        t = time.time()
+        out = self._chat([{"role": "system", "content": DRAFT_SYSTEM}, {"role": "user", "content": "\n\n".join(parts)}],
+                         num_predict=700)
+        out = re.sub(r'^(?:sure|okay|here(?:\'s| is)[^\n]*?:)\s*', "", out, flags=re.I).strip().strip('"“”')
+        log.info("Ask mode: draft in %.1fs (%d chars of screen)", time.time() - t, len(screen))
+        return {"text": out, "draft": True}
 
     def _guess_note(self, what):
         """Which note the request most likely means (notes may be in another language). Never deletes."""

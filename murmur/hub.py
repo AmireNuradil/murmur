@@ -589,7 +589,7 @@ class Hub:
               values=["bottom", "top", "left", "right", "bottom-left", "bottom-right", "top-left", "top-right"])
         check("show_idle_pill", "Show a tiny idle marker when not recording (click it: last dictation · right-click: move it)")
         check("popup_when_no_textbox", "If no text box is selected, show the text with Copy / Insert instead")
-        check("ask_mode", "Ask mode: start with “Murmur, …” to get an answer (from your screen memory) instead of typing")
+        check("ask_mode", "Ask mode: start with “Murmur, …” to ask, open apps/sites/pages, search, or write a reply instead of typing")
         check("context_from_window", "Use the text of the window you dictate into to spell names and terms right (nothing is stored or sent)")
         entry("mic_keep_warm_seconds", "Keep the mic ready after talking", width=8,
               hint="seconds · the next press starts instantly · -1 = always ready, 0 = off")

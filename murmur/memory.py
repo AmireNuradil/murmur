@@ -144,6 +144,26 @@ class ScreenMemory:
                 (q, since, until or time.time() + 60, limit)).fetchall()
         return [{"ts": r[0], "app": r[1], "title": r[2], "snippet": r[3]} for r in rows]
 
+    def find_links(self, words, since=0.0, until=None, limit=5):
+        """Pages you saw that match the words (title or text), newest best first: {ts, app, title, url}."""
+        words = [w for w in words if w]
+        if not words:
+            return []
+        q = " OR ".join(f'"{w}"*' for w in words)
+        with self._lock:
+            db = self._open()
+            rows = db.execute(
+                "SELECT s.ts, s.app, s.title, substr(s.text, 1, 600) FROM snaps_fts JOIN snaps s ON s.id = snaps_fts.rowid "
+                "WHERE snaps_fts MATCH ? AND s.text LIKE 'URL: %' AND s.ts >= ? AND s.ts <= ? "
+                "ORDER BY bm25(snaps_fts, 0.0, 3.0, 1.0) LIMIT ?",
+                (q, since, until or time.time() + 60, limit)).fetchall()
+        out = []
+        for ts, app, title, text in rows:
+            m = re.match(r"URL: (\S+)", text)
+            if m and m.group(1).startswith(("http://", "https://")):
+                out.append({"ts": ts, "app": app, "title": title, "url": m.group(1)})
+        return out
+
     def timeline(self, since=0.0, until=None, limit=40):
         """What you had open, oldest first: one line per window visit (time, app, title)."""
         with self._lock:

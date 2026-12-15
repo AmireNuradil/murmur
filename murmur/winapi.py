@@ -625,6 +625,17 @@ def window_context(timeout=0.3):
     return {} if c.get("password") else c
 
 
+def whole_window_text(hwnd, browser=False, timeout=2.0):
+    """Text of a whole window (page/chat/document + focused box): {"name", "url", "text"}; {} if unavailable."""
+    global _uia
+    if _uia is None:
+        _uia = _UIA()
+    try:
+        return _uia.window_text(hwnd, browser=browser, timeout=timeout) or {}
+    except Exception:
+        return {}
+
+
 def text_target_info():
     return ", ".join(f"{k}={v}" for k, v in _last_target.items())
 
