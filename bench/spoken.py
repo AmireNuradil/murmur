@@ -25,6 +25,8 @@ CASES = [
     ("en", "Murmur, remember that I call Counter-Strike 2 just CS2.", "REMEMBER"),
     ("en", "Murmur, forget the note about my sister.", "FORGET"),
     ("en", "Murmur, google how to center a div.", "SEARCH"),
+    ("en", "Murmur, remind me in ten minutes to call mom.", "REMIND 10m"),
+    ("en", "Murmur, set a timer for five minutes.", "REMIND 5m"),
     ("en", "Murmur is a great app and I use it every day.", "TYPE"),
     ("en", "The murmur of the river was really loud last night.", "TYPE"),
     ("en", "So I think we should move the meeting to Friday because the client can't make it on Thursday.", "TYPE"),
@@ -34,6 +36,8 @@ CASES = [
     ("ru", "Мурмур, ответь, что я не смогу, у меня тренировка.", "WRITE"),
     ("ru", "Мурмур, запомни, что моя сестра Айгерим.", "REMEMBER"),
     ("ru", "Мурмур, загугли погоду в Алматы.", "SEARCH"),
+    ("ru", "Мурмур, напомни через двадцать минут выключить духовку.", "REMIND 20m"),
+    ("ru", "Мурмур, напомни в семь вечера позвонить Данияру.", "REMIND 19:00"),
     ("ru", "Я думаю, что нам нужно перенести встречу на пятницу.", "TYPE"),
 ]
 
@@ -52,7 +56,13 @@ $s.Dispose()
 
 
 def intent(q):
+    import datetime
+    from murmur import reminders
     from murmur.ask import FORGET, OPEN, REMEMBER, SEARCH, WRITE
+    got = reminders.parse(q)
+    if got:
+        mins = round((got[0] - datetime.datetime.now()).total_seconds() / 60)
+        return f"REMIND {got[0].strftime('%H:%M')}" if mins > 120 else f"REMIND {mins}m"
     for name, rx in (("REMEMBER", REMEMBER), ("FORGET", FORGET), ("OPEN", OPEN), ("SEARCH", SEARCH), ("WRITE", WRITE)):
         if rx.match(q):
             return name
@@ -88,7 +98,7 @@ def main():
         q = Asker.wake(raw)
         got = intent(q) if q else "TYPE"
         ok += got == want
-        print(f"{i:02d} {'OK ' if got == want else 'BAD'} {want:8} got {got:8} | heard: {raw}")
+        print(f"{i:02d} {'OK ' if got == want else 'BAD'} {want:12} got {got:12} | heard: {raw}")
     for f in os.listdir(tmp):
         os.remove(os.path.join(tmp, f))
     os.rmdir(tmp)
