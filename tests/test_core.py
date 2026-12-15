@@ -491,6 +491,18 @@ class FullEdition(TempDir):
         self.assertIsNone(a._timeline("what time is it", False))
 
 
+class Suggestions(unittest.TestCase):
+    def test_suggest_terms(self):
+        from murmur.history import suggest_terms
+        said = ["I talked to Aigerim about OllamaClient today.", "Aigerim said the CS2 match is at 5.",
+                "Tell Aigerim and Daniyar that OllamaClient works.", "Daniyar plays CS2 with me.",
+                "Daniyar, the Thursday plan is fine. And I like Google.", "we use ollamaclient sometimes",
+                "The CS2 update is out. OK.", "OK then.", "OK sure."]
+        got = suggest_terms([{"text": t} for t in said], ["Murmur"])
+        self.assertEqual(got, ["Aigerim", "CS2", "Daniyar"])
+        self.assertEqual(suggest_terms([{"text": t} for t in said], ["aigerim"], {"cs too": "CS2"}), ["Daniyar"])
+
+
 class History(TempDir):
     def test_audio_saved_and_removed_with_entry(self):
         import numpy as np

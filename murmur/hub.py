@@ -353,7 +353,41 @@ class Hub:
         self.rep_txt = tk.Text(f, wrap="none", font=("Consolas", 10))
         self.rep_txt.grid(row=1, column=1, sticky="nsew", padx=(PAD, 0))
         ttk.Button(f, text="Save", command=self._save_dictionary).grid(row=2, column=1, sticky="e", pady=PAD)
+        self.sugg = ttk.Frame(f)
+        self.sugg.grid(row=2, column=0, sticky="w", pady=PAD)
         self._load_dictionary()
+        self._suggest_words()
+
+    def _suggest_words(self):
+        """Learning with your OK: words you dictate often that aren't in the dictionary yet."""
+        from .history import suggest_terms
+        for c in self.sugg.winfo_children():
+            c.destroy()
+        try:
+            words = suggest_terms(self.ctl.history.all(), self.cfg.get("dictionary"), self.cfg.get("replacements"),
+                                  limit=6)
+        except Exception:
+            words = []
+        hidden = set(self.cfg.get("dictionary_ignored") or [])
+        words = [w for w in words if w not in hidden]
+        if not words:
+            return
+        ttk.Label(self.sugg, text="You say these often. Add to the dictionary?", style="Cap.TLabel").pack(side="left")
+
+        def add(w):
+            cur = [x for x in self.dict_txt.get("1.0", "end").splitlines() if x.strip()]
+            self.dict_txt.delete("1.0", "end")
+            self.dict_txt.insert("1.0", "\n".join(cur + [w]))
+            self._save_dictionary()
+            self._suggest_words()
+
+        def ignore(w):
+            self.cfg.update(dictionary_ignored=list(hidden | {w}))
+            self._suggest_words()
+        for w in words:
+            b = ttk.Button(self.sugg, text="+ " + w, command=lambda w=w: add(w))
+            b.pack(side="left", padx=(6, 0))
+            b.bind("<Button-3>", lambda e, w=w: ignore(w))         # right-click: never suggest this one
 
     def _load_dictionary(self):
         if not hasattr(self, "dict_txt"):

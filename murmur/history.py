@@ -102,3 +102,43 @@ class History:
             "wpm": round(words / speaking_minutes) if speaking_minutes > 0.05 else 0,
             "saved_minutes": max(0, round(typing_minutes - speaking_minutes)),
         }
+
+
+_COMMON_CAPS = set("""I I'm I'll I've I'd OK Okay Hi Hello Hey Yes No So And But The This That It We You They He She My
+Monday Tuesday Wednesday Thursday Friday Saturday Sunday January February March April May June July August September
+October November December English Russian Google YouTube Chrome Windows Murmur AI Mr Mrs Ms Dr""".split())
+
+
+def suggest_terms(entries, dictionary=(), replacements=None, min_count=3, limit=12):
+    """Names and terms you dictate often that aren't in your dictionary yet (to suggest; never added by itself).
+    A word counts when it is a name or term (capitalised mid-sentence somewhere, or like OllamaClient / CS2),
+    appears in at least `min_count` different dictations, and you never wrote it all-lowercase."""
+    import collections
+    import re as _re
+    known = {w.lower() for w in dictionary or []} | {v.lower() for v in (replacements or {}).values()}
+    count, proper, lower = collections.Counter(), set(), set()
+    for e in entries:
+        words = set()
+        for sent in _re.split(r"(?<=[.!?\n])\s+", e.get("text") or ""):
+            for i, w in enumerate(_re.findall(r"[\w'+#-]+", sent)):
+                w = w.strip("'-")
+                if not w or w in _COMMON_CAPS:
+                    continue
+                if w.islower():
+                    lower.add(w)
+                    continue
+                special = bool(_re.search(r"\d", w) and _re.search(r"[^\W\d_]", w) or _re.search(r"[a-zа-яё][A-ZА-ЯЁ]", w))
+                if special or i > 0:
+                    proper.add(w)
+                words.add(w)
+        count.update(words)
+    out = []
+    for w, n in count.most_common():
+        if n < min_count or w not in proper or w.lower() in known or w.lower() in lower:
+            continue
+        if len(w) < 3 and not _re.search(r"\d", w):
+            continue
+        if w.isupper() and not _re.search(r"\d", w) and len(w) <= 3:      # "OK", "AI", "PDF": leave alone
+            continue
+        out.append(w)
+    return out[:limit]

@@ -109,7 +109,8 @@ that aren't installed. Idle CPU 3.5% -> 0.8% of one core.
 ### Phase 4 - Learning (Hermes-style)
 **Status: done (2026-12-14), explicit only: "Murmur, remember that ..." / "Murmur, forget ...", Hub > About me. A guessed note is only deleted after you click Forget.**
 - Skills: done as voice-taught shortcuts (you say the steps, you press Save). Nothing self-installs.
-- After a session the agent proposes what to remember ("you call Counter-Strike 2 'CS2'", "you want short answers");
+- Done: Hub > Dictionary suggests names and terms you dictate often (one click to add, right-click to hide).
+- Later: after a session the agent proposes what to remember ("you call Counter-Strike 2 'CS2'", "you want short answers");
   you approve before it is saved. Same for new skills. Nothing self-installs from the internet.
 
 ## Order and checkpoints
