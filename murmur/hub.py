@@ -95,6 +95,12 @@ class Hub:
               f"Say “new line” / “new paragraph”, “scratch that”, or end with “press enter” to send.")
         ttk.Label(f, text="How to use", style="H.TLabel").pack(anchor="w", pady=(8, 4))
         ttk.Label(f, text=hk, justify="left", font=("Consolas", 10)).pack(anchor="w")
+        ask = ("“Murmur, what was that link I saw this morning?”   → answer from your screen memory\n"
+               "“Murmur, open YouTube / Telegram / that page from this morning”\n"
+               "“Murmur, google …”   ·   “Murmur, reply that I'll be late”  → draft, press Insert\n"
+               "“Murmur, remember that …” / “Murmur, forget …”   (also in Russian: “Мурмур, …”)")
+        ttk.Label(f, text="Ask Murmur (start a dictation with “Murmur, …”)", style="H.TLabel").pack(anchor="w", pady=(12, 4))
+        ttk.Label(f, text=ask, justify="left", font=("Segoe UI", 10)).pack(anchor="w")
         self._refresh_home()
 
     def _refresh_home(self):

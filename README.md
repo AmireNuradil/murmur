@@ -42,12 +42,47 @@ Things you can say:
 - Whispering works: quiet audio is boosted automatically
 - Any language Whisper knows (99), auto-detected. Set *Only detect these* to `en, ru` if you switch between those two
 
+### Two modes (switch: right-click the indicator, the tray menu, or `Ctrl + Alt + M`)
+- **Prompt mode** (white indicator): your speech becomes a clear, complete prompt for an AI chat. Every idea you said is kept.
+- **Everyday mode** (blue indicator): normal dictation for messages, emails and notes.
+
+## Ask Murmur (start with "Murmur, …")
+Start a dictation with **"Murmur, …"** (or **"Мурмур, …"**) and Murmur answers or acts instead of typing.
+A sentence that merely starts with the word ("Murmur is great") is still typed.
+
+| Say | What happens |
+|---|---|
+| *"Murmur, what was that link I saw this morning?"* | Answers from your screen memory, with when and where you saw it |
+| *"Мурмур, во сколько завтра контрольная?"* | Same, in Russian |
+| *"Murmur, open YouTube / Telegram / my downloads"* | Opens the site, app or folder |
+| *"Murmur, open that Kubernetes page from this morning"* | Opens a page from your screen memory |
+| *"Murmur, google how to center a div"* | Web search |
+| *"Murmur, reply that I'll be 10 minutes late"* | Writes the reply from the chat on screen; press **Insert** to put it in |
+| *"Murmur, write an email to Mr. Smith asking for two more days"* / *"translate this to English"* | Writes the draft |
+| *"Murmur, remember that I call Counter-Strike 2 just CS2"* / *"Murmur, forget …"* | Notes about you (Hub → About me) |
+
+It uses your own `qwen3.5:9b` from Ollama, hard-linked into Murmur's private model folder (no download, no extra disk),
+loaded only when you ask and unloaded 30 s later. Change it with `ask_model` in `data/config.json`.
+
+## Screen memory (off until you turn it on: Hub → Memory)
+Murmur remembers the **text** you saw, so you can search it or ask about it.
+- Only text, never screenshots kept. Read when you switch windows, and at most every 45 s while you keep working; nothing while you're away.
+- Skips password fields, incognito/private windows, sign-in and banking pages, password managers.
+- Stored only on this PC in a folder encrypted for your Windows account, deleted after 14 days. Pause or delete everything from the Hub or tray.
+- Measured: 0.01% CPU, ~10 MB RAM, no GPU.
+- **Apps that hide their text** (Claude app, WhatsApp): optional, off by default. Windows' own OCR reads that window's
+  pixels; the screenshot is deleted right after (~0.1 s, helper ~110 MB RAM, stopped when idle; full-screen games skipped).
+
+Murmur also uses the text of the window you dictate into to spell names and terms right (nothing stored).
+
 ## Hub (tray icon → Open Hub)
 - **Home**: words dictated, words per minute, time saved vs. typing
-- **History**: everything you dictated, searchable. Copy it again, or fix a result and press **Learn from my fix**: Murmur adds the corrected words to your dictionary and auto-replace list
+- **History**: everything you dictated, searchable. **▶ Play** the recording again and see *what you said → what was typed* (removed words red, added green, how much meaning was kept). Fix a result and press **Learn from my fix**: Murmur adds the corrected words to your dictionary and auto-replace list. Recordings stay on your PC for 7 days.
 - **Dictionary**: names and jargon. These improve both recognition and spelling
 - **Snippets**: say a trigger phrase and it expands (e.g. "my sign off" → your signature)
 - **Styles**: tone per app. Casual in Discord/Telegram/WhatsApp, formal in Outlook/Gmail, code-aware in VS Code/Cursor/terminal. *verbatim* = no AI rewriting
+- **Memory**: turn screen memory on/off, search it, pause, delete everything
+- **About me**: the notes Ask mode follows
 - **Settings**: hotkeys, microphone, models, start with Windows, etc.
 
 ## How it works
@@ -74,11 +109,15 @@ All versions are downloadable from this repo's **Releases**; `train/out/MODELS.m
 
 The 0.5B is a *taught* student: trained on the right answers **and** the 1.5B teacher's word probabilities, two seeds averaged into one ("model soup").
 It keeps the most of what you said (95.7% of spoken words) but is a little less reliable on long rambles.
+Ten more training rounds (more web prompts, your own dictations, 3B models) never beat v3 on real dictations, so training stopped there (see `train/RESULTS.md`).
 Rebuild everything: `train/make_data.py` → `train/run_v4.py <murmur folder>` (needs a CUDA GPU, ~80 min on 8 GB, plus a llama.cpp clone in `train/llama.cpp`).
 
 ## Files
 - `data/config.json`: all settings (the Hub edits this)
 - `data/history.jsonl`: your history (local only)
+- `data/audio/`: recordings for History review (7 days)
+- `data/memory/`: screen memory (encrypted for your Windows account)
+- `data/agent/USER.md`: About me notes
 - `data/models/`: Whisper model
 - `data/ollama-models/`: Murmur's own AI models
 - `data/murmur.log`: log for troubleshooting
@@ -86,7 +125,8 @@ Rebuild everything: `train/make_data.py` → `train/run_v4.py <murmur folder>` (
 ## Memory use (kept low on purpose)
 - Speech model: Whisper large-v3-turbo in int8, about 1.2 GB of VRAM. After 30 idle minutes it leaves the GPU and reloads (~3 s) when you press the button, overlapping your speech.
 - Editor: 1.66 GB (or 0.55 GB for the light one), only while you use it; it starts loading the moment you press the button.
-- Murmur itself: ~0.3% of one CPU core and ~320 MB of RAM while idle.
+- Murmur itself: ~0.3% of one CPU core and ~320 MB of RAM while idle. Screen memory adds ~10 MB; the optional OCR helper ~110 MB while in use.
+- Ask mode: 0 while idle; your qwen3.5:9b only while answering (free VRAM only, unloaded after 30 s).
 
 ## Notes
 - The mouse side buttons no longer do browser Back/Forward while Murmur runs. Pause Murmur from the tray to get them back, swap them in Hub → Settings, or turn them off there.
