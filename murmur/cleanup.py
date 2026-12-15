@@ -320,7 +320,17 @@ class LLM:
         """Read the editor's model file once in the background (no GPU memory used), so the first
         dictation after a reboot doesn't wait for a cold 1.6 GB disk read."""
         try:
-            r = requests.post(self.url + "/api/show", json={"model": self.cfg.get("llm_model")}, timeout=5).json()
+            r = None
+            for attempt in range(3):            # the private server can be slow right after it starts
+                try:
+                    r = requests.post(self.url + "/api/show", json={"model": self.cfg.get("llm_model")},
+                                      timeout=15).json()
+                    break
+                except requests.RequestException:
+                    time.sleep(5)
+            if r is None:
+                log.info("editor model file not pre-cached (server busy); the first dictation loads it")
+                return
             path = next((l[5:].strip() for l in r.get("modelfile", "").splitlines() if l.startswith("FROM ")), "")
             if not os.path.isfile(path):
                 return
