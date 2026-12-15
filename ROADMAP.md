@@ -90,7 +90,7 @@ the local model (qwen3.5:9b, tool calling) with 13 safe tools: search_memory, re
 set_timer, list_reminders, media, find_files, open_file (only files its own search found), list_skills, run_skill,
 system_status, write_text (shown on the card, inserted only on click). No delete / send / type tools.
 Live test: 6/6 requests right (EN + RU, mixed question + action), 0.2-6 s. If the model does the action and forgets
-the question, it gets one more turn for the answer. Russian names find English text (Айгерим -> aigerim).
+the question, it gets one more turn for the answer. Russian names find English text (Алиса -> alisa).
 
 Also done for everyone (no model): skills taught by voice ("when I say X, …" -> card -> Save), several known steps
 in one sentence, media and volume keys, finding files by name, Microsoft Store apps, website fallback for apps

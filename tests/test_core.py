@@ -150,10 +150,10 @@ class Notes(TempDir):
 
     def test_unclear_forget_needs_a_click(self):
         a = self.ask
-        a.write_notes(["Моя контрольная по физике каждую пятницу.", "My sister's name is Aigerim."])
+        a.write_notes(["Моя контрольная по физике каждую пятницу.", "My friend's name is Alice."])
         asker = a.Asker(offline_config(), None, None)
-        asker._guess_note = lambda what: "My sister's name is Aigerim."
-        r = asker.handle("забудь про сестру")
+        asker._guess_note = lambda what: "My friend's name is Alice."
+        r = asker.handle("забудь про подругу")
         self.assertIsInstance(r, dict)                              # a card with a Forget button
         self.assertEqual(len(a.read_notes()), 2)                    # nothing deleted yet
         r["action"][1]()
@@ -215,8 +215,8 @@ class OcrFixes(unittest.TestCase):
     def test_lookalikes_and_digits(self):
         from murmur.ocr import fix_lookalikes as f
         cases = {"Murmur 0CR test": "Murmur OCR test",
-                 "Aigerim: are yoи coming to the physics olympiad tomorrow?": "Aigerim: are you coming to the physics olympiad tomorrow?",
-                 "Daniyar: l'm in. Bring the 011amaClient notes too.": "Daniyar: I'm in. Bring the OllamaClient notes too.",
+                 "Alice: are yoи coming to the physics olympiad tomorrow?": "Alice: are you coming to the physics olympiad tomorrow?",
+                 "Bob: l'm in. Bring the 011amaClient notes too.": "Bob: I'm in. Bring the OllamaClient notes too.",
                  "RTX 5060 vs 4060: 22% faster at 1440р": "RTX 5060 vs 4060: 22% faster at 1440p",
                  "CS2 and Qwen2.5 v10 on the 1st day, 10x faster, 144hz": "CS2 and Qwen2.5 v10 on the 1st day, 10x faster, 144hz",
                  "Начало в 9:00, кабинет 214. Не забудь калькулятор!": "Начало в 9:00, кабинет 214. Не забудь калькулятор!",
@@ -247,14 +247,14 @@ class Reminders(TempDir):
                  "set a timer for 5 minutes": ("15:05", "Timer (5 min)"),
                  "timer 30 seconds": ("15:00:30", "Timer (30 s)"),
                  "напомни через 20 минут выключить духовку": ("15:20", "Выключить духовку"),
-                 "напомни в 7 вечера позвонить Данияру": ("19:00", "Позвонить Данияру"),
+                 "напомни в 7 вечера позвонить Борису": ("19:00", "Позвонить Борису"),
                  "поставь таймер на 5 минут": ("15:05", "Таймер (5 мин)")}
         for said, (when, what) in cases.items():
             with self.subTest(said=said):
                 due, got, _ = self.R.parse(said, now)
                 fmt = "%d %H:%M" if " " in when else ("%H:%M:%S" if when.count(":") == 2 else "%H:%M")
                 self.assertEqual((due.strftime(fmt), got), (when, what))
-        self.assertIsNone(self.R.parse("remind me what Aigerim said", now))
+        self.assertIsNone(self.R.parse("remind me what Alice said", now))
 
     def test_fires_and_survives_restart(self):
         r = self.R.Reminders(self.fired.append)
@@ -280,7 +280,7 @@ class Reminders(TempDir):
         self.assertIn("Позвонить маме", a.handle("cancel the last reminder")["text"])
         self.assertEqual(len(r.pending()), 1)
         self.assertIn("Say when", a.handle("remind me to call mom"))
-        self.assertIsNone(a._reminder("remind me what Aigerim said", False))
+        self.assertIsNone(a._reminder("remind me what Alice said", False))
         r.stop()
 
 
@@ -351,7 +351,7 @@ class SkillsAndActions(TempDir):
         card["action"][0][1]()
         self.assertTrue(self.opened[-1].endswith("Physics homework 3.docx"))
         self.assertIn("history_presentation", a.handle("найди презентацию history")["text"])
-        self.assertIsNone(a._find_files("where is Aigerim going", False))
+        self.assertIsNone(a._find_files("where is Alice going", False))
 
 
 class AgentLoop(SkillsAndActions):
@@ -399,10 +399,10 @@ class AgentLoop(SkillsAndActions):
     def test_forgotten_question_gets_answered(self):
         ag = self.agent([self.call("media", action="next"),
                          {"role": "assistant", "content": "Включил следующую песню."},
-                         {"role": "assistant", "content": "Айгерим спросила про олимпиаду."}])
-        out = ag.run("что спросила Айгерим? и включи следующую песню")
+                         {"role": "assistant", "content": "Алиса спросила про олимпиаду."}])
+        out = ag.run("что спросила Алиса? и включи следующую песню")
         self.assertEqual(self.media, [("next", None)])
-        self.assertTrue(isinstance(out, str) and out.startswith("Айгерим спросила") and "песню" in out)
+        self.assertTrue(isinstance(out, str) and out.startswith("Алиса спросила") and "песню" in out)
 
     def test_unknown_tool_and_bad_args(self):
         ag = self.agent([self.call("delete_everything"), self.call("media", action="explode"),
@@ -494,13 +494,13 @@ class FullEdition(TempDir):
 class Suggestions(unittest.TestCase):
     def test_suggest_terms(self):
         from murmur.history import suggest_terms
-        said = ["I talked to Aigerim about OllamaClient today.", "Aigerim said the CS2 match is at 5.",
-                "Tell Aigerim and Daniyar that OllamaClient works.", "Daniyar plays CS2 with me.",
-                "Daniyar, the Thursday plan is fine. And I like Google.", "we use ollamaclient sometimes",
+        said = ["I talked to Alice about OllamaClient today.", "Alice said the CS2 match is at 5.",
+                "Tell Alice and Bob that OllamaClient works.", "Bob plays CS2 with me.",
+                "Bob, the Thursday plan is fine. And I like Google.", "we use ollamaclient sometimes",
                 "The CS2 update is out. OK.", "OK then.", "OK sure."]
         got = suggest_terms([{"text": t} for t in said], ["Murmur"])
-        self.assertEqual(got, ["Aigerim", "CS2", "Daniyar"])
-        self.assertEqual(suggest_terms([{"text": t} for t in said], ["aigerim"], {"cs too": "CS2"}), ["Daniyar"])
+        self.assertEqual(got, ["Alice", "CS2", "Bob"])
+        self.assertEqual(suggest_terms([{"text": t} for t in said], ["alice"], {"cs too": "CS2"}), ["Bob"])
 
 
 class ModulesAndApp(TempDir):
@@ -568,6 +568,45 @@ class ModulesAndApp(TempDir):
         finally:
             a.stop()
             api_mod.API_FILE = old
+
+
+class Privacy(unittest.TestCase):
+    """Nothing personal may ever reach the public repo."""
+    def _tracked(self):
+        import subprocess
+        try:
+            out = subprocess.run(["git", "ls-files"], cwd=ROOT, capture_output=True, text=True, timeout=20)
+        except (OSError, subprocess.SubprocessError):
+            self.skipTest("git not available")
+        if out.returncode:
+            self.skipTest("not a git checkout")
+        return out.stdout.split()
+
+    def test_no_private_files_tracked(self):
+        bad = [f for f in self._tracked() if f.startswith("data/") or f.endswith(("personal_pairs.json", "real_exam.py",
+               "history.jsonl", "USER.md", "skills.json", "reminders.json", ".db", "api.json"))]
+        self.assertEqual(bad, [])
+
+    def test_no_emails_or_home_paths(self):
+        import re as _re
+        allowed = ("noreply@anthropic.com", "john@example.com")
+        home = os.path.expanduser("~").replace("\\", "/").lower()
+        found = []
+        for f in self._tracked():
+            if not f.endswith((".py", ".md", ".sh", ".ps1", ".js", ".html", ".css", ".txt", ".json", ".jsonl", ".bat")):
+                continue
+            try:
+                with open(os.path.join(ROOT, f), encoding="utf-8") as fh:
+                    text = fh.read()
+            except (OSError, UnicodeDecodeError):
+                continue
+            for m in _re.findall(r"[\w.+-]+@[\w-]+\.[\w.]+", text):
+                if m not in allowed and not m.endswith("example.com"):
+                    found.append(f"{f}: {m}")
+            low = text.replace("\\\\", "/").replace("\\", "/").lower()
+            if home and home in low or home.replace("c:/", "/c/") in low:
+                found.append(f"{f}: home folder path")
+        self.assertEqual(found, [])
 
 
 class StaticChecks(unittest.TestCase):

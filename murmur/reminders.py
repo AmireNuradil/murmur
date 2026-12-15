@@ -1,7 +1,7 @@
 """Voice reminders and timers (Ask mode):
 
   "Murmur, remind me in 10 minutes to call mom"        "Мурмур, напомни через 20 минут выключить духовку"
-  "Murmur, remind me at 18:30 to study physics"        "Мурмур, напомни в 7 вечера позвонить Данияру"
+  "Murmur, remind me at 18:30 to study physics"        "Мурмур, напомни в 7 вечера позвонить Борису"
   "Murmur, remind me tomorrow at 8 to take the charger" "Мурмур, поставь таймер на 5 минут"
   "Murmur, set a timer for 5 minutes"
 

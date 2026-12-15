@@ -1,7 +1,7 @@
 """Full edition: an agent that chains Murmur's own tools with your local model (Hermes-style, but local and small).
 
 "Murmur, open my physics homework and set a timer for 40 minutes"
-"Murmur, what did Aigerim ask me today? reply to her that I'm in"
+"Murmur, what did Alice ask me today? reply to her that I'm in"
 "Murmur, how much battery do I have, and pause the music"
 
 Off by default (Hub > Settings > "Agent: chain actions"). The model only gets SAFE tools: opening things,

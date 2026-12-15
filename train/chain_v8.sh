@@ -1,5 +1,5 @@
 #!/bin/bash
-cd /c/Users/Asus/Desktop/Respond/murmur/train
+cd "$(dirname "$0")"
 PYTHONIOENCODING=utf-8 .venv/Scripts/python.exe polish_targets.py > polish.log 2>&1
 tail -1 polish.log
 curl -s http://127.0.0.1:11434/api/generate -d '{"model":"qwen3.5:9b-q4_K_M","keep_alive":0}' >/dev/null

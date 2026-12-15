@@ -1,6 +1,6 @@
 #!/bin/bash
 # wait for enough teacher-spoken prompts, stop the teacher, free its VRAM, build data v7, train + exam v7
-cd /c/Users/Asus/Desktop/Respond/murmur/train
+cd "$(dirname "$0")"
 until grep -q "SPOKEN DONE" gen_spoken.log || [ "$(wc -l < data/web_spoken.jsonl)" -ge 3400 ]; do sleep 30; done
 for p in $(powershell -NoProfile -c "(Get-CimInstance Win32_Process -Filter \"CommandLine like '%gen_spoken.py%' and Name='python.exe'\").ProcessId" | tr -d '\r'); do taskkill //PID $p //T //F >/dev/null 2>&1; done
 sleep 3

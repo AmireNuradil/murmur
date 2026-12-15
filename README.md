@@ -89,10 +89,10 @@ A sentence that merely starts with the word ("Murmur is great") is still typed.
 | *"Murmur, find my physics homework"* / *"найди презентацию по истории"* | Files by name in your Desktop/Documents/Downloads/OneDrive → **Open** / **Show in folder** |
 | *"Murmur, open YouTube and Telegram and set a timer for 10 minutes"* | Several steps at once |
 | *"Murmur, when I say study mode, open Notion and YouTube and set a timer for 25 minutes"* | Teaches a **skill**: the card lists the steps, **Save** keeps it. Then *"Murmur, study mode"* runs it (Hub → Skills) |
-| *"Murmur, remind me in 10 minutes to call mom"* / *"напомни в 7 вечера позвонить Данияру"* / *"set a timer for 5 minutes"* | A card at that time (stays until **Done**, no sound). *"what reminders do I have"*, *"cancel the last reminder"* |
+| *"Murmur, remind me in 10 minutes to call mom"* / *"напомни в 7 вечера позвонить Борису"* / *"set a timer for 5 minutes"* | A card at that time (stays until **Done**, no sound). *"what reminders do I have"*, *"cancel the last reminder"* |
 
 **Agent (Full, off by default: Hub → Settings).** Requests Murmur doesn't know go to your model with Murmur's safe tools,
-chained as needed: *"open my physics homework and set a timer for 40 minutes"*, *"what did Aigerim ask me? and next song"*,
+chained as needed: *"open my physics homework and set a timer for 40 minutes"*, *"what did Alice ask me? and next song"*,
 *"how much battery do I have, and pause the music"*. It can open, search, set timers, control music, find files by
 name, read the screen and screen memory, and run your skills. It can't delete, send or type anything by itself:
 text it writes waits on the card for **Insert**, and it can only open files its own search found. 1-6 s per request.

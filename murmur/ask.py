@@ -71,7 +71,7 @@ _TR.update({"ж": "zh", "х": "kh", "ц": "ts", "ч": "ch", "ш": "sh", "щ": "s
 
 
 def translit(word):
-    """Russian spelling of a name -> Latin ('Айгерим' -> 'aigerim', 'Данияр' -> 'daniyar'), for searching
+    """Russian spelling of a name -> Latin ('Алиса' -> 'alisa', 'Борис' -> 'boris'), for searching
     text that was written in English. Prefix of the result is enough: the search matches prefixes."""
     return "".join(_TR.get(c, c) for c in word.lower())
 
@@ -447,7 +447,7 @@ class Asker:
         if not found:
             if wants_file:
                 return "Не нашёл такой файл в ваших папках." if ru else "I couldn't find a file like that in your folders."
-            return None                          # "where is Aigerim going?" is a question for the memory
+            return None                          # "where is Alice going?" is a question for the memory
         home = os.path.expanduser("~")
         lines = "\n".join(f"{i}. {os.path.basename(p)}  ·  {os.path.dirname(p).replace(home, '~')}" for i, p in enumerate(found[:6], 1))
         top = found[0]
@@ -490,7 +490,7 @@ class Asker:
         if got is None:
             if re.search(r"(?i)^remind me (?:what|who|where|when|how|which|about what)|^напомни,? (?:что|кто|где|когда|как|какой|какая)", q) \
                     and not re.search(r"(?i)\b(?:in|at|через|в)\s+\d", q):
-                return None                       # "remind me what Aigerim said" is a memory question
+                return None                       # "remind me what Alice said" is a memory question
             return ("Скажите когда, например: «напомни через 10 минут позвонить маме»." if ru else
                     "Say when, e.g. \"remind me in 10 minutes to call mom\".")
         due, what, is_timer = got
