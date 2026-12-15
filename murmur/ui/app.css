@@ -119,6 +119,19 @@ textarea { resize: vertical; min-height: 220px; line-height: 1.6; }
 .tag { display: inline-block; font-size: 12px; padding: 1px 8px; border-radius: 999px; border: 1px solid var(--line); color: var(--mute); }
 .tag.warn { color: var(--warn); border-color: rgba(255,155,133,.45); }
 .need { font-size: 13px; color: var(--memory); }
+.mod .foot { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-top: 2px; }
+.small { padding: 5px 14px; font-size: 13.5px; }
+.added { color: var(--c); font-weight: 600; font-size: 13.5px; margin-right: auto; }
+.added::before { content: ""; display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--c); margin-right: 7px; vertical-align: 2px; }
+.progress { display: grid; gap: 6px; width: 100%; }
+.progress .track { height: 6px; border-radius: 6px; background: var(--line); overflow: hidden; }
+.progress .track i { display: block; height: 100%; background: var(--c, var(--voice)); border-radius: 6px; transition: width .5s; }
+.recbar { display: flex; gap: 18px; align-items: center; justify-content: space-between; padding: 16px 18px; margin-bottom: 22px;
+  border-radius: var(--r-m); background: var(--deep); border: 1px dashed var(--line); }
+.recbar > div { display: grid; gap: 3px; max-width: 70ch; }
+.say section.absent { border-top-style: dashed; opacity: .75; }
+.say section.absent h3 { color: var(--mute); }
+.choice + .pillars { margin-top: 4px; }
 
 /* ---------- history */
 .split { display: grid; grid-template-columns: minmax(280px, 380px) 1fr; gap: 22px; height: calc(100vh - 190px); }
@@ -153,13 +166,13 @@ kbd { font: 600 12.5px var(--text); padding: 2px 7px; border-radius: 6px; backgr
 .empty { color: var(--mute); padding: 30px 0; }
 
 /* ---------- first run */
-.setup { position: fixed; inset: 0; background: var(--night); display: grid; place-items: center; z-index: 20; }
+.setup { position: fixed; inset: 0; background: var(--night); display: grid; place-items: safe center; z-index: 20; overflow-y: auto; padding: 40px 0; }
 .setup-in { width: min(760px, 92vw); display: grid; gap: 22px; }
 .steps { display: flex; gap: 8px; }
 .steps i { height: 4px; flex: 1; border-radius: 4px; background: var(--line); }
 .steps i.done { background: var(--voice); }
 .choice { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
-.choice button { text-align: left; padding: 16px; border-radius: var(--r-m); background: var(--deep); border: 1px solid var(--line); display: grid; gap: 4px; }
+.choice button { align-content: start; text-align: left; padding: 16px; border-radius: var(--r-m); background: var(--deep); border: 1px solid var(--line); display: grid; gap: 4px; }
 .choice button[aria-pressed="true"] { border-color: var(--voice); background: var(--raised); }
 .mic { width: 118px; height: 118px; border-radius: 50%; background: var(--deep); border: 2px solid var(--line); display: grid; place-items: center; justify-self: center; position: relative; }
 .mic svg { width: 40px; height: 40px; fill: var(--ink); }

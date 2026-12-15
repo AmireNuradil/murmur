@@ -359,6 +359,8 @@ class Asker:
     def _skill(self, q, ru):
         """Teach ('when I say X, open Y and Z'), list, delete or run one of your skills."""
         from . import skills as S
+        if not self.cfg.get("skills_enabled", True):
+            return None
         taught = S.parse_teach(q)
         if taught:
             name, raw = taught

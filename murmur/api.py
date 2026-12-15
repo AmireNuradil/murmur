@@ -27,6 +27,7 @@ class Api:
         self.server = None
         self._try = None
         self.level = 0.0
+        self.pending = {}             # modules waiting for their downloads: id -> models
 
     # ------------------------------------------------------------------ server
     def start(self):
@@ -95,7 +96,10 @@ class Api:
         if done is None:                     # people who already use Murmur skip the welcome
             done = bool(c.history.all())
             c.cfg.update(first_run_done=done)
+        from . import modules as M
         return {"edition": edition(c.cfg), "first_run_done": bool(done),
+                "added": [m["id"] for m in M.MODULES if M.is_on(c.cfg, m)],
+                "installing": [j["id"] for j in c.installer.status().values() if j["state"] == "running"],
                 "stats": st, "week": self._week(), "speech": c.stt.describe(),
                 "paused": bool(c.hotkeys.paused), "memory_paused_until": c.memory.paused_until,
                 "mode": c.cfg.get("dictation_mode", "prompt"), "languages": c.cfg.get("languages") or [],
@@ -119,13 +123,87 @@ class Api:
         out = modules.snapshot(self.ctl.cfg, self.ctl.llm)
         out["hardware"] = modules.hardware()
         out["recommended"] = modules.recommend(out["hardware"])
+        out["models_info"] = modules.MODELS_INFO
+        out["jobs"] = self.ctl.installer.status()
+        out["adding"] = list(self.pending)
         return out
 
     def r_module(self, id, on):
         from . import modules
-        changed = modules.set_on(self.ctl.cfg, id, bool(on))
-        log.info("Module %s %s", id, "on" if on else "off")
-        return {"changed": changed, "modules": modules.snapshot(self.ctl.cfg, self.ctl.llm)["modules"]}
+        if on:
+            installing = self._add([id])
+        else:
+            self._changed(modules.set_on(self.ctl.cfg, id, False))
+            installing = []
+        log.info("Module %s %s", id, "added" if on else "removed")
+        if not on:
+            self.pending.pop(id, None)
+        return {"installing": installing, "adding": list(self.pending),
+                "modules": modules.snapshot(self.ctl.cfg, self.ctl.llm)["modules"]}
+
+    def r_setup(self, choice, modules=None):
+        """The welcome: 'recommended', 'empty', or 'custom' with a list of module ids."""
+        from . import modules as M
+        if choice == "recommended":
+            rec = M.recommend(M.hardware())
+            mids, editor = rec["modules"], rec["editor"]
+        else:
+            mids, editor = (list(modules or []) if choice == "custom" else []), None
+        before = self._voice()
+        M.apply_setup(self.ctl.cfg, [], None)            # start from nothing
+        self.pending.clear()
+        if editor:
+            self.ctl.cfg.update(llm_model=editor)
+        installing = self._add(mids)
+        if self._voice() != before:
+            self.ctl.settings_changed(reload_model=True)
+        log.info("Setup: %s (%d modules, downloading %s)", choice, len(mids), installing or "nothing")
+        return {"installing": installing, "modules": M.snapshot(self.ctl.cfg, self.ctl.llm)["modules"]}
+
+    def _voice(self):
+        return bool(self.ctl.cfg.get("voice_enabled", True) or self.ctl.cfg.get("audio_memory"))
+
+    def _changed(self, changes):
+        voice = "voice_enabled" in changes or "audio_memory" in changes
+        self.ctl.settings_changed(reload_model=voice)
+
+    def _add(self, mids):
+        """Add modules: at once if their models are here, else after the downloads finish."""
+        from . import modules as M
+        have = M.models_status(self.ctl.cfg, self.ctl.llm)
+        ready, waiting = [], {}
+        for mid in mids:
+            missing = [n for n in M.models_for(M.requires_all(mid) + [mid]) if not have.get(n)]
+            (waiting.__setitem__(mid, missing) if missing else ready.append(mid))
+        changes = {}
+        for mid in ready:
+            changes.update(M.set_on(self.ctl.cfg, mid, True))
+        if changes:
+            self._changed(changes)
+        self.pending.update(waiting)
+        models = sorted({n for ms in waiting.values() for n in ms})
+        for n in models:
+            self.ctl.installer.install(n, then=self._after_install)
+        return models
+
+    def _after_install(self):
+        from . import modules as M
+        have = M.models_status(self.ctl.cfg, self.ctl.llm)
+        jobs = self.ctl.installer.status()
+        for mid, missing in list(self.pending.items()):
+            if all(have.get(n) for n in missing):
+                self.pending.pop(mid, None)
+                self._changed(M.set_on(self.ctl.cfg, mid, True))
+                log.info("Module %s added (downloaded)", mid)
+            elif any(jobs.get(n, {}).get("state") == "error" for n in missing):
+                self.pending.pop(mid, None)
+
+    def r_install_status(self):
+        return {"jobs": self.ctl.installer.status()}
+
+    def r_install(self, model):
+        self.ctl.installer.install(model)
+        return {"jobs": self.ctl.installer.status()}
 
     def r_config(self, **set_):
         if set_:
@@ -244,8 +322,8 @@ class Api:
             return {"error": "Nothing was recorded"}
         t = time.time()
         audio = cap.audio()
-        if not c.model_ready.is_set():
-            c.model_ready.wait(60)
+        if not c.model_ready.is_set() and not c.model_ready.wait(90):
+            return {"error": "Speech recognition isn't ready yet. Try again in a moment."}
         c.stt.ensure_loaded()
         raw, info = c.stt.transcribe(audio, hotwords=c.cleaner.hotwords())
         text, cinfo = c.cleaner.process(raw, {"app": "murmur", "title": "Try it"}) if raw else ("", {})

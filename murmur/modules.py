@@ -9,7 +9,6 @@ Each module lists what it does, what it costs (measured on an RTX 5060 laptop), 
 models it needs. `recommend(hw)` picks a setup that fits the PC.
 """
 import os
-import re
 import subprocess
 
 from .config import DATA, MODELS
@@ -21,18 +20,18 @@ PILLARS = [
 ]
 
 MODULES = [
-    {"id": "dictation", "pillar": "voice", "name": "Dictation", "core": True,
+    {"id": "dictation", "pillar": "voice", "name": "Dictation",
      "does": "Press the mouse side button or hold Ctrl + Win, talk, and clean text appears where your cursor is.",
      "examples": ["“um so let's meet at 2, actually 3” → “So let's meet at 3.”", "“first eggs second milk” → a list"],
      "cost": "1.2 GB of graphics memory while you talk, freed after 30 idle minutes",
      "keeps": "Your dictations and their audio for 7 days, on this PC",
-     "needs": ["whisper"], "keys": {}},
-    {"id": "editor", "pillar": "voice", "name": "AI cleanup",
+     "needs": ["whisper"], "keys": {"voice_enabled": True}},
+    {"id": "editor", "pillar": "voice", "name": "AI cleanup", "requires": ["dictation"],
      "does": "A small model trained for this job fixes grammar, removes “um” and self-corrections, and formats lists.",
      "examples": ["Prompt mode turns rambling into a clear prompt for ChatGPT or Claude"],
      "cost": "1.7 GB of graphics memory while you use it (0.55 GB for the light model)",
      "keeps": "Nothing", "needs": ["editor"], "keys": {"llm_enabled": True}},
-    {"id": "context", "pillar": "voice", "name": "Spell names from the screen",
+    {"id": "context", "pillar": "voice", "name": "Spell names from the screen", "requires": ["dictation"],
      "does": "Reads the window you're typing into, so names and terms on screen come out spelled right.",
      "examples": ["Names like Anastasia, OllamaClient and CS2 spelled the way the chat spells them"],
      "cost": "About 5 ms, done while you speak", "keeps": "Nothing", "needs": [],
@@ -59,7 +58,7 @@ MODULES = [
      "cost": "About 0.6 s of graphics card time per 10 s of speech", "keeps": "Text only, never the audio",
      "needs": ["whisper"], "keys": {"audio_memory": True}, "privacy": "audio",
      "warning": "Other people in a call are included. Tell them, and follow your school's or company's rules."},
-    {"id": "ask", "pillar": "agent", "name": "Ask Murmur",
+    {"id": "ask", "pillar": "agent", "name": "Ask Murmur", "requires": ["dictation"],
      "does": "Start with “Murmur, …” to open apps and sites, set reminders, control music, find files, or ask a question.",
      "examples": ["“Murmur, open YouTube and set a timer for 10 minutes”", "“Murmur, find my physics homework”"],
      "cost": "Nothing while idle; questions load the Ask model for 30 s",
@@ -68,7 +67,7 @@ MODULES = [
     {"id": "skills", "pillar": "agent", "name": "Skills", "requires": ["ask"],
      "does": "Teach your own shortcuts by voice. Murmur shows the steps and saves them only when you press Save.",
      "examples": ["“Murmur, when I say study mode, open Notion and YouTube”"],
-     "cost": "Nothing", "keeps": "The skills you save", "needs": [], "keys": {}},
+     "cost": "Nothing", "keeps": "The skills you save", "needs": [], "keys": {"skills_enabled": True}},
     {"id": "agent", "pillar": "agent", "name": "Agent", "requires": ["ask"],
      "does": "For requests Murmur doesn't know, your local model chains its safe actions. It never deletes, sends or types by itself.",
      "examples": ["“Murmur, open my homework and set a timer for 40 minutes”",
@@ -90,36 +89,68 @@ def module(mid):
 
 
 def is_on(cfg, m):
-    if m.get("core"):
-        return True
-    if m["id"] == "skills":
-        return bool(cfg.get("ask_mode", True))
+    if any(not is_on(cfg, module(r)) for r in m.get("requires", [])):
+        return False
     return all(cfg.get(k) == v or (isinstance(v, bool) and bool(cfg.get(k)) == v) for k, v in m["keys"].items()
                if k != "memory_days")
 
 
 def set_on(cfg, mid, on):
     """Switch a module, with what it depends on (on) or what depends on it (off). Returns the changed keys."""
-    m = module(mid)
     changes = {}
     if on:
-        for r in m.get("requires", []):
+        for r in requires_all(mid) + [mid]:
             changes.update(module(r)["keys"])
-        changes.update(m["keys"])
     else:
-        for k, v in m["keys"].items():
-            if k == "memory_days":
-                changes[k] = 14
-            elif isinstance(v, bool):
-                changes[k] = not v
-        for other in MODULES:                      # switching off Screen memory also stops what builds on it
-            if mid in other.get("requires", []):
-                for k, v in other["keys"].items():
-                    if isinstance(v, bool):
-                        changes[k] = not v
+        for d in [mid] + needed_by(mid):           # removing Screen memory also removes what builds on it
+            for k, v in module(d)["keys"].items():
+                if k == "memory_days":
+                    changes[k] = 14
+                elif isinstance(v, bool):
+                    changes[k] = not v
     if changes:
         cfg.update(**changes)
     return changes
+
+
+def requires_all(mid):
+    """Everything `mid` needs, deepest first (Agent -> Dictation, Ask)."""
+    out = []
+    for r in module(mid).get("requires", []):
+        for x in requires_all(r) + [r]:
+            if x not in out:
+                out.append(x)
+    return out
+
+
+def needed_by(mid):
+    """Every module that builds on `mid`, directly or not."""
+    out = []
+    for m in MODULES:
+        if mid in requires_all(m["id"]) and m["id"] not in out:
+            out.append(m["id"])
+    return out
+
+
+def models_for(mids):
+    """The models a set of modules needs."""
+    need = []
+    for mid in mids:
+        for n in module(mid)["needs"]:
+            if n not in need:
+                need.append(n)
+    return need
+
+
+def apply_setup(cfg, mids, editor=None):
+    """Make Murmur exactly these modules (the welcome's Recommended / Start empty)."""
+    for m in MODULES:
+        if m["id"] not in mids and is_on(cfg, m):
+            set_on(cfg, m["id"], False)
+    if editor and "editor" in mids:
+        cfg.update(llm_model=editor)
+    for mid in mids:
+        set_on(cfg, mid, True)
 
 
 # ---------------------------------------------------------------- hardware
@@ -162,8 +193,12 @@ def recommend(hw):
 # ---------------------------------------------------------------- models present?
 def models_status(cfg, llm=None):
     def whisper():
-        name = re.sub(r"[^\w.-]", "-", str(cfg.get("model", "large-v3-turbo")))
-        return any(name.split("-")[-1] in d or "whisper" in d for d in os.listdir(MODELS)) if os.path.isdir(MODELS) else False
+        try:                                          # complete download only (a half-done one doesn't count)
+            from faster_whisper.utils import download_model
+            download_model(str(cfg.get("whisper_model", "large-v3-turbo")), local_files_only=True, cache_dir=MODELS)
+            return True
+        except Exception:
+            return False
 
     tags = []
     if llm is not None:
@@ -193,9 +228,9 @@ def snapshot(cfg, llm=None):
     have = models_status(cfg, llm)
     out = []
     for m in MODULES:
-        missing = [n for n in m["needs"] if not have.get(n)]
+        missing = [n for n in models_for(requires_all(m["id"]) + [m["id"]]) if not have.get(n)]
         out.append({k: m[k] for k in ("id", "pillar", "name", "does", "examples", "cost", "keeps") if k in m} |
-                   {"on": is_on(cfg, m), "core": bool(m.get("core")), "requires": m.get("requires", []),
+                   {"on": is_on(cfg, m), "requires": requires_all(m["id"]), "needed_by": needed_by(m["id"]),
                     "privacy": m.get("privacy", ""), "warning": m.get("warning", ""),
                     "missing": [MODELS_INFO[n] | {"id": n} for n in missing]})
     return {"pillars": PILLARS, "modules": out, "models": have}

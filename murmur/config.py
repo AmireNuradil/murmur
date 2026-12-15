@@ -116,6 +116,8 @@ DEFAULTS = {
     "frames_width": 1600,
     "frames_min_change": 1.5,
     "frames_ocr": True,
+    "voice_enabled": True,         # Dictation module: hotkeys + mouse buttons + speech model (off = none of it loads)
+    "skills_enabled": True,        # Skills module
     "audio_memory": False,         # remember what is SAID in what plays on this PC (text only); its own opt-in          # Full: requests Murmur doesn't know go to your model with Murmur's safe tools         # Full: OCR apps that hide their text (screenshot deleted at once, text kept)
     "screen_memory": False,            # remember the text you saw (local, encrypted, opt-in) — Hub > Memory
     "memory_days": 14,                 # delete remembered text after this many days

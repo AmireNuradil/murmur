@@ -10,6 +10,7 @@ import pkgutil
 import shutil
 import sys
 import tempfile
+import threading
 import time
 import unittest
 
@@ -516,6 +517,58 @@ class ModulesAndApp(TempDir):
         self.assertFalse(any(c.get(k) for k in ("screen_memory", "memory_screenshots", "read_hidden_text", "audio_memory")))
         self.assertTrue(modules.is_on(c, modules.module("dictation")))     # core, always on
 
+    def test_start_empty_and_deep_dependencies(self):
+        from murmur import modules
+        c = offline_config()
+        modules.apply_setup(c, [])
+        self.assertEqual([m["id"] for m in modules.MODULES if modules.is_on(c, m)], [])
+        self.assertFalse(c.get("voice_enabled"))
+        modules.set_on(c, "agent", True)                     # agent -> ask -> dictation
+        self.assertEqual({m["id"] for m in modules.MODULES if modules.is_on(c, m)}, {"dictation", "ask", "agent"})
+        modules.set_on(c, "dictation", False)                # everything built on it goes too
+        self.assertEqual([m["id"] for m in modules.MODULES if modules.is_on(c, m)], [])
+        self.assertEqual(modules.models_for(["dictation", "audio", "agent"]), ["whisper", "ask_model"])
+
+    def test_installer_jobs(self):
+        from murmur import installer
+        ins = installer.Installer(ctl=None)
+        ran, done = [], threading.Event()
+
+        def fake(model):
+            ins._set(model, done=5, total=10)
+            ran.append(model)
+        ins._whisper = fake
+        ins.install("whisper", then=done.set)
+        self.assertTrue(done.wait(5))
+        self.assertEqual(ran, ["whisper"])
+        self.assertEqual(ins.status()["whisper"]["state"], "done")
+
+        def broken(model):
+            raise RuntimeError("no internet")
+        ins._editor = broken
+        ins.install("editor", then=lambda: ran.append("never"))
+        for _ in range(50):
+            if ins.status()["editor"]["state"] != "running":
+                break
+            time.sleep(0.05)
+        self.assertEqual(ins.status()["editor"]["state"], "error")
+        self.assertIn("no internet", ins.status()["editor"]["error"])
+        self.assertNotIn("never", ran)
+
+    def test_pull_progress(self):
+        import json as _json
+        from murmur.installer import pull_progress
+        lines = [_json.dumps(x).encode() for x in [
+            {"status": "pulling manifest"},
+            {"status": "pulling a", "digest": "a", "total": 100, "completed": 40},
+            {"status": "pulling b", "digest": "b", "total": 50, "completed": 50},
+            {"status": "pulling a", "digest": "a", "total": 100, "completed": 100}, {"status": "success"}]]
+        got = list(pull_progress(lines))
+        self.assertEqual(got[-1][:2], (150, 150))
+        self.assertEqual(got[1][:2], (40, 100))
+        with self.assertRaises(RuntimeError):
+            list(pull_progress([b'{"error": "model not found"}']))
+
     def test_recommend_fits_hardware(self):
         from murmur import modules
         strong = modules.recommend({"gpu": "RTX", "vram_gb": 8, "ram_gb": 16})
@@ -540,11 +593,22 @@ class ModulesAndApp(TempDir):
                 return {"sessions": 1, "words": 1, "wpm": 0, "saved_minutes": 0}
 
         class Ctl:
-            cfg = offline_config(screen_memory=False)
+            cfg = offline_config(screen_memory=False, ask_model="nobody-has-this:1b")
             history = Hist()
 
             class llm:
                 url = "http://127.0.0.1:9"
+
+            class installer:
+                started = []
+
+                @classmethod
+                def install(cls, model, then=None):
+                    cls.started.append(model)
+
+                @staticmethod
+                def status():
+                    return {}
 
             def settings_changed(self, reload_model=False):
                 self.changed = True
@@ -565,6 +629,16 @@ class ModulesAndApp(TempDir):
             self.assertTrue(Ctl.cfg.get("screen_memory"))
             self.assertTrue(next(m for m in r["modules"] if m["id"] == "screen_text")["on"])
             self.assertEqual(requests.post(url + "memory/forget", json={}, headers=h, timeout=5).json(), {"error": "not confirmed"})
+            # start empty: nothing is added, so nothing runs
+            r = requests.post(url + "setup", json={"choice": "empty"}, headers=h, timeout=20).json()
+            self.assertEqual([m["id"] for m in r["modules"] if m["on"]], [])
+            self.assertFalse(Ctl.cfg.get("voice_enabled") or Ctl.cfg.get("screen_memory") or Ctl.cfg.get("ask_mode"))
+            # adding the agent needs the Ask model (not on the fake server): it downloads first, then adds
+            r = requests.post(url + "module", json={"id": "agent", "on": True}, headers=h, timeout=20).json()
+            self.assertIn("ask_model", r["installing"])
+            self.assertIn("ask_model", Ctl.installer.started)
+            self.assertFalse(next(m for m in r["modules"] if m["id"] == "agent")["on"])
+            self.assertEqual(r["adding"], ["agent"])          # only what you added shows a download
         finally:
             a.stop()
             api_mod.API_FILE = old

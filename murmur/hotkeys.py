@@ -66,7 +66,7 @@ class HotkeyEngine(threading.Thread):
                 if time.time() >= fg_next:
                     fg_next = time.time() + 0.25
                     self._update_passthrough(state == IDLE)
-                if self.paused:
+                if self.paused or not self.cfg.get("voice_enabled", True):
                     while not self.mouse_events.empty():
                         self.mouse_events.get_nowait()
                     if state in (HOLD, HANDSFREE):

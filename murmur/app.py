@@ -63,7 +63,9 @@ class Controller:
         self.history = History(cfg)
         self.sounds = Sounds(cfg)
         from .api import Api
+        from .installer import Installer
         self.api = Api(self)
+        self.installer = Installer(self)
 
         def level(rms):                         # the indicator's waveform + the app's mic test meter
             self.api.level = rms
@@ -153,6 +155,10 @@ class Controller:
         self._start_tray()
 
     def _load_models(self, only_stt=False):
+        if not self.cfg.get("voice_enabled", True) and not self.cfg.get("audio_memory"):
+            self.stt.unload()                    # no module needs speech: load nothing, use no VRAM
+            log.info("Dictation not added: speech model not loaded")
+            return
         self.model_ready.clear()
         try:
             self.stt.load(status=lambda m: self.ui(self.overlay.set_persistent, m))
@@ -177,7 +183,7 @@ class Controller:
             log.info("Ollama not available; using rule-based cleanup")
 
     def _configure_mouse(self):
-        on = bool(self.cfg.get("mouse_buttons", True)) and not self.hotkeys.paused
+        on = bool(self.cfg.get("mouse_buttons", True)) and not self.hotkeys.paused and self.cfg.get("voice_enabled", True)
         self.mouse.configure([self.cfg.get("mouse_dictate_button", "x1"),
                               self.cfg.get("mouse_enter_button", "x2")], on)
 

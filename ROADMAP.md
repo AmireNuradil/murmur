@@ -119,7 +119,8 @@ that aren't installed. Idle CPU 3.5% -> 0.8% of one core.
 - [x] Hardware check (graphics card, memory, disk) and a suggested setup that fits the PC
 - [x] First-start welcome: languages, try your voice, choose modules, controls
 - [x] History (said vs. typed, playback), Memory search into the Timeline, Agent (skills, reminders, About me), Settings
-- [ ] Download a missing model from the Modules page (with progress)
+- [x] Murmur starts empty: Recommended / Choose myself / Start empty; the sidebar and Home show only what you added
+- [x] Adding a module downloads its model (speech from Hugging Face, editor from GitHub Releases, Ask model shared from your Ollama or pulled), with progress
 - [ ] Shareable stats card
 - [ ] Installer (last)
 

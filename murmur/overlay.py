@@ -257,10 +257,11 @@ class Overlay:
             tw = self.font.getlength(text) / (self.s * self.SS)
             return min(280, tw + 32), 34, 1.0
         side = getattr(self, "vert", "") == "middle" and getattr(self, "horiz", "") != "center"   # side edge: upright
-        if self.hover:
+        voice = self.cfg.get("voice_enabled", True)
+        if self.hover and voice:
             return (10, 46, 0.95) if side else (46, 10, 0.95)
         dims = (6, 36) if side else (36, 6)
-        if self.cfg.get("show_idle_pill", True):
+        if self.cfg.get("show_idle_pill", True) and voice:
             return dims + (0.55,)
         return dims + (0.0,)
 
