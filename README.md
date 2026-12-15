@@ -43,7 +43,7 @@ Things you can say:
 - Any language Whisper knows (99), auto-detected. Set *Only detect these* to `en, ru` if you switch between those two
 
 ## Two editions: Light and Full
-Switch in Hub → Home or the tray (**Edition**). Every Full feature can also be turned on by itself.
+Switch in the tray (**Edition**), or turn single modules on in the app → **Modules**. Every Full feature can also be turned on by itself.
 
 | | **Light** (default) | **Full** |
 |---|---|---|
@@ -111,46 +111,28 @@ Murmur remembers the **text** you saw, so you can search it or ask about it.
 
 Murmur also uses the text of the window you dictate into to spell names and terms right (nothing stored).
 
-## Hub (tray icon → Open Hub)
-- **Home**: words dictated, words per minute, time saved vs. typing
-- **History**: everything you dictated, searchable. **▶ Play** the recording again and see *what you said → what was typed* (removed words red, added green, how much meaning was kept). Fix a result and press **Learn from my fix**: Murmur adds the corrected words to your dictionary and auto-replace list. Recordings stay on your PC for 7 days.
-- **Dictionary**: names and jargon. These improve both recognition and spelling
-- **Snippets**: say a trigger phrase and it expands (e.g. "my sign off" → your signature)
-- **Styles**: tone per app. Casual in Discord/Telegram/WhatsApp, formal in Outlook/Gmail, code-aware in VS Code/Cursor/terminal. *verbatim* = no AI rewriting
-- **Memory**: turn screen memory on/off, search it, pause, delete everything
-- **About me**: the notes Ask mode follows
-- **Skills**: your voice shortcuts (run, delete)
-- **Settings**: hotkeys, microphone, models, start with Windows, etc.
+## The Murmur app (tray icon → Open Murmur)
+One window for everything. It runs as its own process (Windows' built-in WebView2), so it costs nothing while
+closed, and talks to the running Murmur through a private local connection (127.0.0.1 with a random token; nothing
+is reachable from the network).
+- **Home**: your week as a waveform (words per day), words per minute, time saved vs. typing, and what to say
+- **Modules**: one app, you choose what it does, in three parts. **Voice** (dictation, AI cleanup, spelling names
+  from the screen), **Memory** (screen memory, reading every app, screenshots + Timeline, audio memory) and
+  **Agent** (Ask Murmur, skills, agent). Each switch shows what it costs and what it keeps, and turns on what it
+  needs. Murmur checks the PC (graphics card, memory, disk) and suggests a setup that fits.
+- **History**: what you said next to what Murmur typed (removed words struck through, added ones highlighted), play the recording, copy
+- **Memory**: search everything you saw and heard, open the Timeline at any result, pause, delete everything
+- **Agent**: your skills (run, delete), reminders (cancel), and About me notes
+- **Settings**: mouse buttons, languages, sounds, indicator, cleanup model, how long memory is kept, dictionary, and suggested words
+- **First start**: a 4-step welcome: languages, try your voice (see what you said vs. what Murmur types), choose modules, the controls
 
-## How it works
-```
-hotkey / mouse side button → mic 16 kHz → auto-gain → faster-whisper large-v3-turbo on the GPU (VAD, dictionary hotwords)
- → snippets / voice commands / replacements → the trained editor (murmur-editor) with a per-app style
- → safety checks (the AI may only clean up, never answer; output length and meaning are checked) → paste → clipboard restored
-```
-- **Own private AI server.** Murmur starts its own Ollama server on port 11435 with its own model folder (`data/ollama-models`),
-  so it never unloads or slows down the models you run in your normal Ollama (port 11434), and its models don't clutter your model list.
-- **Guest mode.** When you're using your own models, the editor only takes the GPU if there's room (≥ 2.6 GB free), otherwise it runs on the CPU (~1.3 s instead of ~0.2 s) and leaves memory after 60 s.
-- **Games.** In fullscreen apps and listed games (CS2, Valorant, Minecraft…) the side buttons go to the game.
-- If the AI server isn't available, a built-in rule-based cleaner takes over (removes fillers, handles "scratch that", fixes punctuation).
+The older settings window is still there: tray → **Classic settings** (Snippets, Styles, hotkeys, microphone).
 
-## The trained editor
-Instead of a general chat model, Murmur uses small models fine-tuned only to clean up dictation (LoRA on Qwen2.5, synthetic English + Russian data, `train/`).
-All versions are downloadable from this repo's **Releases**; `train/out/MODELS.md` lists them, `train/RESULTS.md` has every experiment and exam.
-
-| model | GPU memory | English (unseen) | real dictations | Russian (unseen) |
-|---|---|---|---|---|
-| qwen2.5:3b (untrained, old default) | 2.2 GB | 84.1% | – | – |
-| **murmur-editor-v3-15b** (default, 1.5B) | 1.66 GB | 93.3% | 73.0% | 85.1% |
-| murmur-editor-s05v4-soup-taught (0.5B) | 0.55 GB | 91.5% | 72.0% | 84.9% |
-
-The 0.5B is a *taught* student: trained on the right answers **and** the 1.5B teacher's word probabilities, two seeds averaged into one ("model soup").
-It keeps the most of what you said (95.7% of spoken words) but is a little less reliable on long rambles.
-Ten more training rounds (more web prompts, your own dictations, 3B models) never beat v3 on real dictations, so training stopped there (see `train/RESULTS.md`).
 Rebuild everything: `train/make_data.py` → `train/run_v4.py <murmur folder>` (needs a CUDA GPU, ~80 min on 8 GB, plus a llama.cpp clone in `train/llama.cpp`).
 
 ## Files
-- `data/config.json`: all settings (the Hub edits this)
+- `data/config.json`: all settings (the app edits this)
+- `data/api.json`: port and token of the app's private connection (recreated at every start)
 - `data/history.jsonl`: your history (local only)
 - `data/audio/`: recordings for History review (7 days)
 - `data/memory/`: screen memory (encrypted for your Windows account)
@@ -164,6 +146,7 @@ Rebuild everything: `train/make_data.py` → `train/run_v4.py <murmur folder>` (
 - Speech model: Whisper large-v3-turbo in int8, about 1.2 GB of VRAM. After 30 idle minutes it leaves the GPU and reloads (~3 s) when you press the button, overlapping your speech.
 - Editor: 1.66 GB (or 0.55 GB for the light one), only while you use it; it starts loading the moment you press the button.
 - Murmur itself: ~0.8% of one CPU core (0.05% of the whole CPU) and ~250 MB of RAM while idle. Screen memory adds ~10 MB; the optional OCR helper ~110 MB while in use.
+- The app window: 0 while closed; about 210 MB (WebView2) while open, all freed when you close it.
 - Ask mode: 0 while idle; your qwen3.5:9b only while answering (free VRAM only, unloaded after 30 s).
 
 ## Notes

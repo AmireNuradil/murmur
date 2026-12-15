@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Murmur</title>
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<div id="app" class="shell">
+  <nav class="side" aria-label="Main">
+    <div class="brand">
+      <svg class="brand-mark" viewBox="0 0 40 24" aria-hidden="true"><path d="M2 12h4l3-7 4 14 4-18 4 22 4-16 3 9 3-4h7"/></svg>
+      <span>Murmur</span>
+    </div>
+    <button class="mode" id="modeBtn" title="Switch between Everyday and Prompt mode (Ctrl+Alt+M)"></button>
+    <ul class="nav" id="nav">
+      <li><button data-page="home">Home</button></li>
+      <li><button data-page="modules">Modules</button></li>
+      <li><button data-page="history">History</button></li>
+      <li><button data-page="memory">Memory</button></li>
+      <li><button data-page="agent">Agent</button></li>
+      <li><button data-page="settings">Settings</button></li>
+    </ul>
+    <div class="side-foot">
+      <button class="listen" id="listenBtn"></button>
+      <div class="edition" id="editionLbl"></div>
+    </div>
+  </nav>
+  <main id="main" tabindex="-1"></main>
+</div>
+
+<div id="offline" class="offline" hidden>
+  <div>
+    <h1>Murmur isn't running</h1>
+    <p>This window is only the control panel. Start Murmur and it connects by itself.</p>
+    <button class="primary" id="startBtn">Start Murmur</button>
+  </div>
+</div>
+
+<dialog id="modal"><form method="dialog" class="modal">
+  <h2 id="mTitle"></h2><p id="mBody"></p>
+  <div class="row end"><button value="no" class="ghost" id="mNo">Cancel</button><button value="yes" class="primary" id="mYes">OK</button></div>
+</form></dialog>
+<div id="toast" class="toast" role="status" aria-live="polite"></div>
+<script src="app.js"></script>
+</body>
+</html>

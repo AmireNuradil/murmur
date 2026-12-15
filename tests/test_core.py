@@ -503,6 +503,73 @@ class Suggestions(unittest.TestCase):
         self.assertEqual(suggest_terms([{"text": t} for t in said], ["aigerim"], {"cs too": "CS2"}), ["Daniyar"])
 
 
+class ModulesAndApp(TempDir):
+    """The main app: modules switch their dependencies, and the local API needs its token."""
+    def test_module_dependencies(self):
+        from murmur import modules
+        c = offline_config(screen_memory=False, memory_screenshots=False, read_hidden_text=False, audio_memory=False)
+        modules.set_on(c, "timeline", True)                  # needs Screen memory
+        self.assertTrue(c.get("screen_memory") and c.get("memory_screenshots"))
+        self.assertTrue(modules.is_on(c, modules.module("timeline")))
+        modules.set_on(c, "ocr", True)
+        modules.set_on(c, "screen_text", False)              # stops everything built on it
+        self.assertFalse(any(c.get(k) for k in ("screen_memory", "memory_screenshots", "read_hidden_text", "audio_memory")))
+        self.assertTrue(modules.is_on(c, modules.module("dictation")))     # core, always on
+
+    def test_recommend_fits_hardware(self):
+        from murmur import modules
+        strong = modules.recommend({"gpu": "RTX", "vram_gb": 8, "ram_gb": 16})
+        small = modules.recommend({"gpu": "GTX", "vram_gb": 4, "ram_gb": 8})
+        cpu = modules.recommend({"gpu": None, "vram_gb": 0, "ram_gb": 8})
+        self.assertEqual(strong["editor"], "murmur-editor-v3-15b")
+        self.assertEqual(small["editor"], "murmur-editor-s05v4-soup-taught")
+        self.assertNotIn("screen_text", cpu["modules"])
+        for m in strong["modules"] + cpu["modules"]:
+            modules.module(m)                                # every id exists
+
+    def test_api_token_and_calls(self):
+        import json as _json
+        import requests
+        from murmur import api as api_mod
+
+        class Hist:
+            def all(self):
+                return [{"ts": time.time() - 60, "app": "chrome.exe", "raw": "um hello", "text": "Hello.", "words": 1}]
+
+            def stats(self):
+                return {"sessions": 1, "words": 1, "wpm": 0, "saved_minutes": 0}
+
+        class Ctl:
+            cfg = offline_config(screen_memory=False)
+            history = Hist()
+
+            class llm:
+                url = "http://127.0.0.1:9"
+
+            def settings_changed(self, reload_model=False):
+                self.changed = True
+
+        old = api_mod.API_FILE
+        api_mod.API_FILE = os.path.join(self.tmp, "api.json")          # never touch the running Murmur's file
+        a = api_mod.Api(Ctl())
+        try:
+            a.start()
+            info = _json.load(open(api_mod.API_FILE))
+            url = f"http://127.0.0.1:{info['port']}/"
+            self.assertEqual(requests.get(url + "history", timeout=5).status_code, 403)
+            h = {"X-Murmur-Token": info["token"]}
+            self.assertEqual(requests.get(url + "nothing", headers=h, timeout=5).status_code, 404)
+            items = requests.get(url + "history?q=hello", headers=h, timeout=5).json()["items"]
+            self.assertEqual([e["text"] for e in items], ["Hello."])
+            r = requests.post(url + "module", json={"id": "screen_text", "on": True}, headers=h, timeout=10).json()
+            self.assertTrue(Ctl.cfg.get("screen_memory"))
+            self.assertTrue(next(m for m in r["modules"] if m["id"] == "screen_text")["on"])
+            self.assertEqual(requests.post(url + "memory/forget", json={}, headers=h, timeout=5).json(), {"error": "not confirmed"})
+        finally:
+            a.stop()
+            api_mod.API_FILE = old
+
+
 class StaticChecks(unittest.TestCase):
     def test_no_undefined_names(self):
         """An undefined name in startup code once kept Murmur from starting at all (silently, at boot)."""

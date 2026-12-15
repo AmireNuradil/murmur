@@ -113,6 +113,16 @@ that aren't installed. Idle CPU 3.5% -> 0.8% of one core.
 - Later: after a session the agent proposes what to remember ("you call Counter-Strike 2 'CS2'", "you want short answers");
   you approve before it is saved. Same for new skills. Nothing self-installs from the internet.
 
+### The main app: one window, you choose the modules
+- [x] Murmur app window (WebView2, own process: 0 while closed) on a private local API (127.0.0.1 + token)
+- [x] Modules page: Voice / Memory / Agent, each switch with cost, what it keeps, and dependencies
+- [x] Hardware check (graphics card, memory, disk) and a suggested setup that fits the PC
+- [x] First-start welcome: languages, try your voice, choose modules, controls
+- [x] History (said vs. typed, playback), Memory search into the Timeline, Agent (skills, reminders, About me), Settings
+- [ ] Download a missing model from the Modules page (with progress)
+- [ ] Shareable stats card
+- [ ] Installer (last)
+
 ## Order and checkpoints
 1. Phase 1 (about a day) -> test: Prompt mode output on 10 real dictations with vs. without context.
 2. Phase 2 capture + storage (2-3 days) -> measure CPU/RAM for a full day of normal use before adding search.

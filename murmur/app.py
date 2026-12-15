@@ -62,7 +62,13 @@ class Controller:
         self.cleaner = Cleaner(cfg, self.llm)
         self.history = History(cfg)
         self.sounds = Sounds(cfg)
-        self.recorder = Recorder(cfg, on_level=self.overlay.push_level, on_live=self._mic_live)
+        from .api import Api
+        self.api = Api(self)
+
+        def level(rms):                         # the indicator's waveform + the app's mic test meter
+            self.api.level = rms
+            self.overlay.push_level(rms)
+        self.recorder = Recorder(cfg, on_level=level, on_live=self._mic_live)
         self.hotkeys = HotkeyEngine(cfg, self)
         from .memory import ScreenMemory
         self.memory = ScreenMemory(cfg)
@@ -119,6 +125,10 @@ class Controller:
         threading.Thread(target=self._worker, daemon=True, name="worker").start()
         threading.Thread(target=self._janitor, daemon=True, name="janitor").start()
         self.memory.start()
+        try:
+            self.api.start()
+        except Exception:
+            log.exception("app API")
         from .listen import AudioMemory
         self._gpu_check = (0.0, False)
 
@@ -314,7 +324,7 @@ class Controller:
                                     command=lambda p=pos: self.set_indicator_position(p))
         m.add_cascade(label="Corners", menu=corners)
         m.add_separator()
-        m.add_command(label="Open Hub", command=self.hub.show)
+        m.add_command(label="Open Murmur", command=self.open_app)
         pt = winapi.cursor_pos()
         try:
             m.tk_popup(pt[0], pt[1])
@@ -532,7 +542,8 @@ class Controller:
             return _f
 
         menu = pystray.Menu(
-            pystray.MenuItem("Open Hub", lambda i, it: ctl.ui(ctl.hub.show), default=True),
+            pystray.MenuItem("Open Murmur", lambda i, it: ctl.open_app(), default=True),
+            pystray.MenuItem("Classic settings", lambda i, it: ctl.ui(ctl.hub.show)),
             pystray.MenuItem("Prompt mode (white)", lambda i, it: ctl.toggle_mode("prompt"), radio=True,
                              checked=lambda it: ctl.cfg.get("dictation_mode", "prompt") == "prompt"),
             pystray.MenuItem("Everyday mode (blue)", lambda i, it: ctl.toggle_mode("everyday"), radio=True,
@@ -564,7 +575,7 @@ class Controller:
                                  checked=lambda it: ctl.memory.paused_until > time.time()),
                 pystray.MenuItem("Resume", lambda i, it: ctl.memory.pause(0)),
                 pystray.MenuItem("Timeline", lambda i, it: ctl.show_timeline()),
-                pystray.MenuItem("Search… (Hub)", lambda i, it: ctl.ui(ctl.hub.show, "memory")))),
+                pystray.MenuItem("Search…", lambda i, it: ctl.open_app("memory")))),
             pystray.MenuItem("Edition", pystray.Menu(
                 pystray.MenuItem("Light: light, private, local", lambda i, it: ctl.set_edition("light"), radio=True,
                                  checked=lambda it: edition(ctl.cfg) == "light"),
@@ -611,7 +622,19 @@ class Controller:
         self.ui(self.popup.show, text, "reminder")
         self.ui(self.overlay.flash, "⏰ " + text.split("\n")[0][:60], 6)
 
+    def open_app(self, page=None):
+        """The main Murmur app window (its own process, so it costs nothing while closed)."""
+        import subprocess
+        exe = sys.executable.replace("python.exe", "pythonw.exe")
+        args = [exe, "-m", "murmur.ui"] + ([page] if page else [])
+        subprocess.Popen(args, cwd=os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                         creationflags=0x08000000)
+
     def quit(self):
+        try:
+            self.api.stop()
+        except Exception:
+            pass
         try:
             self.memory.stop()
             self.reminders.stop()
@@ -664,6 +687,8 @@ def main():
     ctl.start()
     if "--hub" in sys.argv:
         root.after(500, ctl.hub.show)
+    if cfg.get("first_run_done") is False or (cfg.get("first_run_done") is None and not ctl.history.all()):
+        root.after(1500, ctl.open_app)          # first start: the welcome window
     log.info("Murmur started")
     root.mainloop()
 
