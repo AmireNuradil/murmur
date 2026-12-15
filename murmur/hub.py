@@ -50,7 +50,7 @@ class Hub:
     def _build(self):
         w = self.win = tk.Toplevel(self.ctl.root)
         w.title("Murmur — Hub")
-        w.geometry("880x680")
+        w.geometry("880x790")
         w.minsize(700, 480)
         try:
             w.iconphoto(True, self.ctl.tray_photo())
@@ -83,7 +83,21 @@ class Hub:
         nb.add(f, text="  Home  ")
         ttk.Label(f, text="Murmur", style="Big.TLabel").pack(anchor="w")
         ttk.Label(f, text="Unlimited, private voice dictation. Everything runs on this laptop.",
-                  style="Cap.TLabel").pack(anchor="w", pady=(0, 16))
+                  style="Cap.TLabel").pack(anchor="w", pady=(0, 8))
+        from .config import edition
+        ed = ttk.Frame(f)
+        ed.pack(anchor="w", pady=(0, 14))
+        ttk.Label(ed, text="Edition:").pack(side="left")
+        self.ed_var = tk.StringVar(value=edition(self.cfg))
+
+        def pick():
+            want = self.ed_var.get()
+            self.ed_var.set(edition(self.cfg))            # stays until the switch is confirmed
+            self.ctl.set_edition(want)
+        ttk.Radiobutton(ed, text="Light: dictation, Ask, text memory", value="light", variable=self.ed_var,
+                        command=pick).pack(side="left", padx=(8, 0))
+        ttk.Radiobutton(ed, text="Full: + screenshots & Timeline, reads every app, agent", value="full",
+                        variable=self.ed_var, command=pick).pack(side="left", padx=(12, 0))
         self.stats_frame = ttk.Frame(f)
         self.stats_frame.pack(fill="x")
         self.status_lbl = ttk.Label(f, text="", justify="left")
@@ -427,15 +441,26 @@ class Hub:
         ttk.Checkbutton(top, text="Remember the text I see on screen", variable=self.mem_on,
                         command=toggle).pack(side="left")
         ttk.Button(top, text="Delete everything", command=self._mem_forget).pack(side="right")
+        ttk.Button(top, text="Open Timeline", command=lambda: self.ctl.show_timeline()).pack(side="right", padx=4)
         ttk.Button(top, text="Pause 1 hour", command=lambda: (mem.pause(60), self._mem_status())).pack(side="right", padx=4)
         self.ocr_on = tk.BooleanVar(value=bool(self.cfg.get("read_hidden_text")))
-        ttk.Checkbutton(f, text="Also read apps that hide their text, like the Claude app (Windows OCR: a screenshot "
-                                "of that window is read and deleted at once; full-screen games are skipped)",
+        ttk.Checkbutton(f, text="Read apps that hide their text (Claude, WhatsApp) with Windows OCR",
                         variable=self.ocr_on, command=lambda: self.cfg.update(read_hidden_text=bool(self.ocr_on.get()))
                         ).pack(anchor="w", pady=(4, 0))
-        ttk.Label(f, text="Only text is kept · only when you switch windows or keep working · stays on this PC, "
-                          "encrypted for your Windows account · never password fields, private/incognito windows or "
-                          "password managers · deleted after " + str(self.cfg.get("memory_days", 14)) + " days",
+        self.shots_on = tk.BooleanVar(value=bool(self.cfg.get("memory_screenshots")))
+        ttk.Checkbutton(f, text="Full: keep screenshots when the screen changes, for the Timeline "
+                                f"({self.cfg.get('frames_days', 7)} days / {self.cfg.get('frames_max_gb', 5)} GB)",
+                        variable=self.shots_on, command=lambda: self.cfg.update(memory_screenshots=bool(self.shots_on.get()))
+                        ).pack(anchor="w", pady=(2, 0))
+        self.audio_on = tk.BooleanVar(value=bool(self.cfg.get("audio_memory")))
+        ttk.Checkbutton(f, text="Remember what is SAID in videos, lessons and calls playing on this PC (text only)",
+                        variable=self.audio_on, command=lambda: self.cfg.update(audio_memory=bool(self.audio_on.get()))
+                        ).pack(anchor="w", pady=(2, 0))
+        ttk.Label(f, text="Stays on this PC, encrypted for your Windows account · never password fields, private/incognito "
+                          "windows, sign-in pages or password managers · nothing while you're away · text deleted after "
+                          + str(self.cfg.get("memory_days", 14)) + " days. OCR screenshots are deleted at once; full-screen "
+                          "games are skipped. Audio memory never uses your microphone and never keeps audio; others in a "
+                          "call are included, so tell them and follow your school's rules.",
                   style="Cap.TLabel", wraplength=800).pack(anchor="w", pady=(4, 0))
         self.mem_stat = ttk.Label(f, style="Cap.TLabel")
         self.mem_stat.pack(anchor="w", pady=(2, PAD))

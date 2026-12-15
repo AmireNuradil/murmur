@@ -107,7 +107,16 @@ DEFAULTS = {
     "audio_keep_days": 7,              # ...for this many days
     "audio_max_mb": 500,               # ...and at most this much disk
     "read_hidden_text": False,
-    "agent_tools": False,          # Full: requests Murmur doesn't know go to your model with Murmur's safe tools         # Full: OCR apps that hide their text (screenshot deleted at once, text kept)
+    "agent_tools": False,
+    "memory_screenshots": False,   # Full: keep screenshots of the screen when it changes (timeline), OCR their text
+    "frames_seconds": 5,
+    "frames_days": 7,
+    "frames_max_gb": 5,
+    "frames_quality": 60,
+    "frames_width": 1600,
+    "frames_min_change": 1.5,
+    "frames_ocr": True,
+    "audio_memory": False,         # remember what is SAID in what plays on this PC (text only); its own opt-in          # Full: requests Murmur doesn't know go to your model with Murmur's safe tools         # Full: OCR apps that hide their text (screenshot deleted at once, text kept)
     "screen_memory": False,            # remember the text you saw (local, encrypted, opt-in) — Hub > Memory
     "memory_days": 14,                 # delete remembered text after this many days
     "memory_active_seconds": 45,       # re-read the window you stay in at most this often
@@ -119,6 +128,28 @@ DEFAULTS = {
     "keep_history": True,
     "start_with_windows": True,
 }
+
+
+# One switch for the whole app. Full = Light + everything heavier (each can still be changed on its own).
+EDITIONS = {
+    "light": {"memory_screenshots": False, "read_hidden_text": False, "agent_tools": False},
+    "full": {"screen_memory": True, "memory_screenshots": True, "read_hidden_text": True, "agent_tools": True,
+             "memory_days": 30},
+}
+FULL_WARNING = ("Murmur Full keeps screenshots of the screen you're on whenever it changes (about every 5 s while "
+                "you work, slower for videos), reads their text, and lets your local model chain actions.\n\n"
+                "Everything stays on this PC in a folder encrypted for your Windows account. Password managers, "
+                "private/incognito windows, sign-in pages and full-screen games are skipped. Screenshots are deleted "
+                "after 7 days (or past 5 GB); text after 30 days. Pause or delete any hour from the tray or the Timeline.\n\n"
+                "Switch to Full?")
+
+
+def edition(cfg):
+    return "full" if cfg.get("memory_screenshots") and cfg.get("agent_tools") else "light"
+
+
+def apply_edition(cfg, name):
+    cfg.update(**EDITIONS[name])
 
 
 class Config:

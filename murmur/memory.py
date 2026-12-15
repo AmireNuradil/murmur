@@ -79,14 +79,76 @@ class ScreenMemory:
             CREATE TRIGGER IF NOT EXISTS snaps_ad AFTER DELETE ON snaps BEGIN
                 INSERT INTO snaps_fts(snaps_fts, rowid, app, title, text)
                 VALUES ('delete', old.id, old.app, old.title, old.text); END;
+            CREATE TABLE IF NOT EXISTS frames(id INTEGER PRIMARY KEY, ts REAL, app TEXT, title TEXT, path TEXT,
+                                              text TEXT);
+            CREATE INDEX IF NOT EXISTS frames_ts ON frames(ts);
         """)
         self._db = db
         return db
 
-    def _store(self, app, title, text):
+    # ---------------------------------------------------------------- frames (Full edition: screenshots)
+    @property
+    def frames_dir(self):
+        return os.path.join(self.dir, "frames")
+
+    def _store_frame(self, ts, app, title, rel, text):
         with self._lock:
             db = self._open()
-            db.execute("INSERT INTO snaps(ts, app, title, text) VALUES (?,?,?,?)", (time.time(), app, title, text))
+            db.execute("INSERT INTO frames(ts, app, title, path, text) VALUES (?,?,?,?,?)", (ts, app, title, rel, text))
+            db.commit()
+
+    def frames(self, since, until, limit=5000):
+        """Screenshots taken between two times, oldest first: {id, ts, app, title, path (absolute)}."""
+        with self._lock:
+            db = self._open()
+            rows = db.execute("SELECT id, ts, app, title, path FROM frames WHERE ts >= ? AND ts < ? ORDER BY ts LIMIT ?",
+                              (since, until, limit)).fetchall()
+        return [{"id": r[0], "ts": r[1], "app": r[2], "title": r[3], "path": os.path.join(self.frames_dir, r[4])}
+                for r in rows]
+
+    def frame_text(self, frame_id):
+        with self._lock:
+            db = self._open()
+            row = db.execute("SELECT text FROM frames WHERE id = ?", (frame_id,)).fetchone()
+        return row[0] if row else ""
+
+    def days_with_data(self):
+        """Dates (YYYY-MM-DD, local) that have anything stored, newest first."""
+        with self._lock:
+            db = self._open()
+            rows = db.execute("SELECT DISTINCT date(ts, 'unixepoch', 'localtime') FROM snaps UNION "
+                              "SELECT DISTINCT date(ts, 'unixepoch', 'localtime') FROM frames").fetchall()
+        return sorted((r[0] for r in rows if r[0]), reverse=True)
+
+    def entries(self, since, until, limit=5000):
+        """Text entries between two times, oldest first (the timeline without screenshots)."""
+        with self._lock:
+            db = self._open()
+            rows = db.execute("SELECT id, ts, app, title, text FROM snaps WHERE ts >= ? AND ts < ? ORDER BY ts LIMIT ?",
+                              (since, until, limit)).fetchall()
+        return [{"id": r[0], "ts": r[1], "app": r[2], "title": r[3], "text": r[4]} for r in rows]
+
+    def delete_range(self, since, until):
+        """Delete everything (text and screenshots) between two times."""
+        with self._lock:
+            db = self._open()
+            paths = [r[0] for r in db.execute("SELECT path FROM frames WHERE ts >= ? AND ts < ?", (since, until))]
+            db.execute("DELETE FROM frames WHERE ts >= ? AND ts < ?", (since, until))
+            n = db.execute("DELETE FROM snaps WHERE ts >= ? AND ts < ?", (since, until)).rowcount
+            db.commit()
+        for p in paths:
+            try:
+                os.remove(os.path.join(self.frames_dir, p))
+            except OSError:
+                pass
+        self._seen.clear()
+        log.info("Screen memory: deleted a time range (%d entries, %d screenshots)", n, len(paths))
+        return n + len(paths)
+
+    def _store(self, app, title, text, ts=None):
+        with self._lock:
+            db = self._open()
+            db.execute("INSERT INTO snaps(ts, app, title, text) VALUES (?,?,?,?)", (ts or time.time(), app, title, text))
             db.commit()
 
     def prune(self):
@@ -94,11 +156,54 @@ class ScreenMemory:
         with self._lock:
             db = self._open()
             n = db.execute("DELETE FROM snaps WHERE ts < ?", (time.time() - days * 86400,)).rowcount
+            fdays = float(self.cfg.get("frames_days", 7))
+            old = [r[0] for r in db.execute("SELECT path FROM frames WHERE ts < ?", (time.time() - fdays * 86400,))]
+            db.execute("DELETE FROM frames WHERE ts < ?", (time.time() - fdays * 86400,))
             db.commit()
+        for p in old:
+            try:
+                os.remove(os.path.join(self.frames_dir, p))
+            except OSError:
+                pass
+        self._prune_frames_size()
         if n:
             log.info("Screen memory: deleted %d entries older than %g days", n, days)
 
+    def _prune_frames_size(self):
+        """Keep screenshots under `frames_max_gb`: the oldest go first."""
+        cap = float(self.cfg.get("frames_max_gb", 5)) * 1e9
+        if not os.path.isdir(self.frames_dir):
+            return
+        files = []
+        for d, _, names in os.walk(self.frames_dir):
+            for n in names:
+                p = os.path.join(d, n)
+                try:
+                    files.append((os.path.getmtime(p), os.path.getsize(p), p))
+                except OSError:
+                    pass
+        total = sum(f[1] for f in files)
+        if total <= cap:
+            return
+        files.sort()
+        gone = []
+        for mt, size, p in files:
+            if total <= cap * 0.9:
+                break
+            try:
+                os.remove(p)
+                total -= size
+                gone.append(os.path.relpath(p, self.frames_dir))
+            except OSError:
+                pass
+        with self._lock:
+            db = self._open()
+            db.executemany("DELETE FROM frames WHERE path = ?", [(g,) for g in gone])
+            db.commit()
+        log.info("Screen memory: removed %d oldest screenshots (over %g GB)", len(gone), cap / 1e9)
+
     def forget_all(self):
+        import shutil
         with self._lock:
             if self._db:
                 self._db.close()
@@ -106,6 +211,7 @@ class ScreenMemory:
             for f in os.listdir(self.dir) if os.path.isdir(self.dir) else []:
                 if f.startswith("memory.db"):
                     os.remove(os.path.join(self.dir, f))
+            shutil.rmtree(self.frames_dir, ignore_errors=True)
         self._seen.clear()
         log.info("Screen memory: everything deleted")
 
@@ -113,8 +219,11 @@ class ScreenMemory:
         with self._lock:
             db = self._open()
             n, first = db.execute("SELECT count(*), min(ts) FROM snaps").fetchone()
-        size = sum(os.path.getsize(os.path.join(self.dir, f)) for f in os.listdir(self.dir)) if os.path.isdir(self.dir) else 0
-        return {"entries": n, "since": first, "mb": round(size / 1e6, 1)}
+            frames = db.execute("SELECT count(*) FROM frames").fetchone()[0]
+        size = 0
+        for d, _, names in os.walk(self.dir) if os.path.isdir(self.dir) else []:
+            size += sum(os.path.getsize(os.path.join(d, f)) for f in names)
+        return {"entries": n, "since": first, "mb": round(size / 1e6, 1), "frames": frames}
 
     def search(self, query, limit=50):
         """Full-text search. Words are matched as prefixes: 'kub err' finds 'Kubernetes ... KeyError'."""
@@ -273,8 +382,76 @@ class ScreenMemory:
             except Exception as e:
                 log.debug("screen memory: %s", e)
 
+    def _frame_loop(self):
+        """Full edition: a screenshot of the screen you're on when it changes (at most every `frames_seconds`),
+        its text read by Windows OCR. Skips: idle, excluded/private windows, full-screen games, Murmur itself."""
+        from PIL import ImageGrab
+        from . import ocr
+        last_small, last_at, last_key = None, 0.0, None
+        self._boring = 0                     # frames in a row without new text (a video): capture less often
+        while not self._stop.wait(1.0):
+            try:
+                if not (self.enabled and self.cfg.get("memory_screenshots", False)):
+                    last_small = None
+                    continue
+                now = time.time()
+                fg = winapi.foreground()
+                hwnd, app, title = fg.get("hwnd"), fg.get("app", ""), fg.get("title", "")
+                if (app, title) != last_key:
+                    last_key, self._boring = (app, title), 0
+                every = float(self.cfg.get("frames_seconds", 5)) * min(6, 1 + self._boring // 3)
+                if now - last_at < every or idle_seconds() > 60:
+                    continue
+                if not hwnd or self._excluded(app, title):
+                    continue
+                if ocr.is_fullscreen(hwnd) and app not in BROWSERS:       # games: never cost them frames
+                    continue
+                rect = ocr.monitor_rect(hwnd)
+                if not rect:
+                    continue
+                img = ImageGrab.grab(bbox=rect, all_screens=True)
+                small = img.convert("L").resize((48, 27)).tobytes()
+                last_at = now
+                if last_small is not None:
+                    diff = sum(abs(a - b) for a, b in zip(small, last_small)) / len(small)
+                    if diff < float(self.cfg.get("frames_min_change", 1.5)):
+                        continue                                       # nothing changed on screen
+                last_small = small
+                self._save_frame(img, app, title, now)
+            except Exception as e:
+                log.debug("frames: %s", e)
+
+    def _save_frame(self, img, app, title, ts):
+        from . import ocr
+        day = time.strftime("%Y-%m-%d", time.localtime(ts))
+        rel = os.path.join(day, time.strftime("%H%M%S", time.localtime(ts)) + f"_{int(ts * 1000) % 1000:03d}.jpg")
+        path = os.path.join(self.frames_dir, rel)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        self._open()                                   # makes and encrypts the memory folder first
+        text = ocr.shared().read_pil(img) if self.cfg.get("frames_ocr", True) else ""
+        w = int(self.cfg.get("frames_width", 1600))
+        small = img.resize((w, int(img.height * w / img.width))) if img.width > w else img
+        small.convert("RGB").save(path, "JPEG", quality=int(self.cfg.get("frames_quality", 60)), optimize=True)
+        self._store_frame(ts, app, title, rel, text)
+        if text:                                       # new lines also go to the text memory (search, Ask)
+            key = (app, title)
+            seen = self._seen.setdefault(key, set())
+            new = []
+            for line in text.splitlines():
+                line = re.sub(r"\s+", " ", line).strip()
+                if len(line) >= 3 and hash(line) not in seen:
+                    seen.add(hash(line))
+                    new.append(line)
+            if len(new) >= 2 and len("\n".join(new)) >= 40:
+                self._store(app, title, "\n".join(new)[:20000], ts)
+                self._boring = 0
+            else:
+                self._boring = getattr(self, "_boring", 0) + 1
+        self.frames_saved = getattr(self, "frames_saved", 0) + 1
+
     def start(self):
         threading.Thread(target=self._loop, daemon=True, name="screen-memory").start()
+        threading.Thread(target=self._frame_loop, daemon=True, name="screen-frames").start()
 
     def stop(self):
         self._stop.set()

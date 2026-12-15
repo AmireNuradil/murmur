@@ -27,6 +27,7 @@ Rules:
 - Do exactly what was asked, nothing more. Several requests in one sentence: do ALL of them, and answer EVERY
   question. When SCREEN MEMORY above already has the answer, use it; otherwise call search_memory.
 - Facts about what the user saw or read come ONLY from SCREEN MEMORY / tool results. Never invent them.
+  Titles starting with 🔊 are speech HEARD in a video, lesson or call playing on the PC.
 - To open a file, call find_files first, then open_file with a path it returned.
 - If the user asks you to write, reply, draft or translate something, call write_text with the finished text.
 - Final answer: very short, in the user's language. Say what you did in a few words; no lists of tool names."""

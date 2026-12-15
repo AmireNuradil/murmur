@@ -411,6 +411,86 @@ class AgentLoop(SkillsAndActions):
         self.assertEqual(self.media, [])
 
 
+class FullEdition(TempDir):
+    def setUp(self):
+        super().setUp()
+        from murmur import memory
+        self.cfg = offline_config()
+        self.cfg.data.update(screen_memory=True, memory_screenshots=True, frames_ocr=False)
+        self.m = memory.ScreenMemory(self.cfg)
+        self.m.dir, self.m.path = self.tmp, os.path.join(self.tmp, "m.db")
+
+    def tearDown(self):
+        if self.m._db:
+            self.m._db.close()
+        super().tearDown()
+
+    def test_frames_timeline_delete(self):
+        from PIL import Image
+        from murmur import timeline
+        base = time.time() - 3600
+        for k in range(5):
+            self.m._save_frame(Image.new("RGB", (800, 450), (k * 40, 30, 30)), "chrome.exe", f"page {k}", base + k * 60)
+        self.m._store("chrome.exe", "page 2", "the physics olympiad is on friday", base + 121)
+        self.m._store("chrome.exe", "🔊 Lesson", "the test is moved to thursday", base + 200)
+        day = datetime.date.fromtimestamp(base)
+        items = timeline.day_items(self.m, day) if day == datetime.date.fromtimestamp(base + 300) else []
+        if items:
+            self.assertEqual(sum(1 for x in items if x["kind"] == "frame"), 5)
+            self.assertEqual([x["title"] for x in items if x["kind"] == "text"], ["🔊 Lesson"])   # the rest is on screenshots
+        self.assertTrue(all(os.path.exists(f["path"]) for f in self.m.frames(base - 1, base + 400)))
+        self.assertEqual(self.m.stats()["frames"], 5)
+        self.m.delete_range(base + 50, base + 130)                  # frames 1 and 2 + the text entry
+        left = self.m.frames(base - 1, base + 400)
+        self.assertEqual([f["title"] for f in left], ["page 0", "page 3", "page 4"])
+        self.assertEqual(len(os.listdir(os.path.join(self.tmp, "frames", day.isoformat()))), 3)
+        self.assertEqual(self.m.search("olympiad"), [])
+
+    def test_frames_size_cap(self):
+        from PIL import Image
+        import random
+        self.cfg.data.update(frames_max_gb=0.0002)                    # 200 KB
+        for k in range(12):
+            noise = Image.frombytes("RGB", (300, 200), bytes(random.getrandbits(8) for _ in range(300 * 200 * 3)))
+            self.m._save_frame(noise, "x.exe", f"n{k}", time.time() - 100 + k)
+        self.m.prune()
+        size = sum(os.path.getsize(os.path.join(d, f)) for d, _, fs in os.walk(self.m.frames_dir) for f in fs)
+        self.assertLessEqual(size, 200_000)
+        self.assertEqual(len(self.m.frames(0, time.time() + 10)), sum(len(fs) for _, _, fs in os.walk(self.m.frames_dir)))
+
+    def test_chunker(self):
+        import numpy as np
+        from murmur.listen import Chunker
+        c = Chunker(self.cfg)
+        loud, quiet = np.full(8000, 0.05, np.float32), np.zeros(8000, np.float32)
+        out = [c.feed(b, lambda: ("chrome.exe", "Lesson")) for b in [quiet] * 2 + [loud] * 8 + [quiet] * 3]
+        got = [o for o in out if o]
+        self.assertEqual(len(got), 1)
+        self.assertEqual(got[0][1], ("chrome.exe", "Lesson"))
+        self.assertAlmostEqual(len(got[0][2]) / 16000, 5.5)          # 4 s of sound + 1.5 s pause
+        short = [c.feed(b) for b in [loud] * 4 + [quiet] * 3]          # 2 s of sound: dropped
+        self.assertFalse(any(short))
+        long = [c.feed(b, lambda: ("a", "b")) for b in [loud] * 70]     # cut at 30 s
+        self.assertEqual(sum(1 for o in long if o), 1)
+
+    def test_edition_and_timeline_voice(self):
+        from murmur.config import apply_edition, edition
+        from murmur.ask import Asker
+        self.cfg.data.update(memory_screenshots=False, agent_tools=False)
+        self.assertEqual(edition(self.cfg), "light")
+        self.cfg.update = lambda **kw: self.cfg.data.update(kw)       # never writes data/config.json
+        apply_edition(self.cfg, "full")
+        self.assertEqual(edition(self.cfg), "full")
+        self.assertFalse(self.cfg.get("audio_memory"))                # audio stays its own opt-in
+        apply_edition(self.cfg, "light")
+        self.assertEqual(edition(self.cfg), "light")
+        a = Asker.__new__(Asker)
+        now = datetime.datetime.now()
+        at = datetime.datetime.fromtimestamp(a._timeline("what was I doing 20 minutes ago", False)["timeline"])
+        self.assertLess(abs((now - at).total_seconds() - 1200), 5)
+        self.assertIsNone(a._timeline("what time is it", False))
+
+
 class History(TempDir):
     def test_audio_saved_and_removed_with_entry(self):
         import numpy as np

@@ -12,7 +12,7 @@ import tkinter as tk
 from PIL import Image, ImageDraw, ImageTk
 
 from . import winapi
-from .config import DATA, LOG_PATH, Config
+from .config import DATA, LOG_PATH, Config, edition
 
 log = logging.getLogger("murmur")
 
@@ -119,6 +119,21 @@ class Controller:
         threading.Thread(target=self._worker, daemon=True, name="worker").start()
         threading.Thread(target=self._janitor, daemon=True, name="janitor").start()
         self.memory.start()
+        from .listen import AudioMemory
+        self._gpu_check = (0.0, False)
+
+        def gpu_taken():                       # your own models in VRAM: wait (checked at most every 20 s)
+            t, v = self._gpu_check
+            if time.time() - t > 20:
+                try:
+                    v = bool(self.llm.user_models_on_gpu())
+                except Exception:
+                    v = False
+                self._gpu_check = (time.time(), v)
+            return v
+        self.audio_memory = AudioMemory(cfg, self.memory, self.stt,
+                                        busy=lambda: self.busy > 0 or self.recorder_active(), gpu_taken=gpu_taken)
+        self.audio_memory.start()
         from . import actions
         actions.prefetch()                     # app list for "Murmur, open …" (Store apps take ~2 s to list)
         self.reminders.start()
@@ -448,6 +463,8 @@ class Controller:
             if gen != self.cancel_gen:
                 return
             action = None
+            if isinstance(answer, dict) and answer.get("timeline"):
+                self.show_timeline(answer["timeline"])
             if isinstance(answer, dict) and answer.get("flash"):      # opened something: a short note is enough
                 self.ui(self.overlay.flash, answer["text"], 2.5)
                 answer = answer["text"]
@@ -546,13 +563,48 @@ class Controller:
                 pystray.MenuItem("Pause for 1 hour", lambda i, it: ctl.memory.pause(60),
                                  checked=lambda it: ctl.memory.paused_until > time.time()),
                 pystray.MenuItem("Resume", lambda i, it: ctl.memory.pause(0)),
+                pystray.MenuItem("Timeline", lambda i, it: ctl.show_timeline()),
                 pystray.MenuItem("Search… (Hub)", lambda i, it: ctl.ui(ctl.hub.show, "memory")))),
+            pystray.MenuItem("Edition", pystray.Menu(
+                pystray.MenuItem("Light: light, private, local", lambda i, it: ctl.set_edition("light"), radio=True,
+                                 checked=lambda it: edition(ctl.cfg) == "light"),
+                pystray.MenuItem("Full: screenshots, timeline, agent", lambda i, it: ctl.set_edition("full"), radio=True,
+                                 checked=lambda it: edition(ctl.cfg) == "full"))),
             pystray.Menu.SEPARATOR,
             pystray.MenuItem("Open data folder", lambda i, it: os.startfile(DATA)),
             pystray.MenuItem("Quit Murmur", lambda i, it: ctl.quit()),
         )
         self.tray = pystray.Icon("Murmur", make_icon(64), "Murmur — voice dictation", menu)
         self.tray.run_detached()
+
+    def recorder_active(self):
+        return bool(getattr(self.recorder, "active", False))
+
+    def show_timeline(self, at=None):
+        def go():
+            if getattr(self, "timeline", None) is None:
+                from .timeline import Timeline
+                self.timeline = Timeline(self.root, self.memory, self.cfg)
+            self.timeline.show(at)
+        self.ui(go)
+
+    def set_edition(self, name):
+        """Light / Full for the whole app. Going Full asks first (it keeps screenshots)."""
+        from .config import FULL_WARNING, apply_edition
+        def go():
+            from tkinter import messagebox
+            if name == "full" and not messagebox.askyesno("Murmur Full", FULL_WARNING):
+                return
+            apply_edition(self.cfg, name)
+            self.overlay.flash("Murmur Full" if name == "full" else "Murmur Light", 2)
+            log.info("Edition: %s", name)
+            if getattr(self.hub, "win", None) is not None:
+                try:
+                    self.hub.win.destroy()
+                    self.hub.win = None
+                except Exception:
+                    pass
+        self.ui(go)
 
     def _reminder_due(self, text):
         log.info("Reminder due")
@@ -563,6 +615,7 @@ class Controller:
         try:
             self.memory.stop()
             self.reminders.stop()
+            self.audio_memory.stop()
             try:
                 from . import ocr
                 if ocr._shared:

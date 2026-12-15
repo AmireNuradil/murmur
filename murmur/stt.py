@@ -238,6 +238,31 @@ class Transcriber:
             "rescued": rescued,
         }
 
+    def transcribe_background(self, audio):
+        """Audio memory: one quick pass (beam 1, VAD on, no rescue). Never loads the model by itself:
+        returns None when it is resting, so the caller keeps the chunk for later."""
+        with self._lock:
+            model = self.model
+        if model is None:
+            return None
+        audio = audio.astype(np.float32)
+        peak = float(np.max(np.abs(audio))) if len(audio) else 0.0
+        if peak < 1e-3:
+            return ""
+        audio = audio * min(0.9 / peak, 10.0)
+        fixed = self.cfg.get("language", "auto")
+        langs = self.cfg.get("languages") or []
+        lang = fixed if fixed and fixed != "auto" else (langs[0] if len(langs) == 1 else None)
+        if lang is None and len(langs) > 1:
+            try:
+                lang = self._pick_language(audio)
+            except Exception:
+                lang = None
+        segs, info = model.transcribe(audio, language=lang, beam_size=1,
+                                      condition_on_previous_text=False, without_timestamps=True, vad_filter=True,
+                                      vad_parameters=dict(threshold=0.4, min_silence_duration_ms=600))
+        return self._join(segs, strict=True)
+
     @staticmethod
     def _join(segs, strict=False):
         parts = []

@@ -43,6 +43,8 @@ morning evening afternoon night hour hours ago minute minutes today yesterday we
 SYSTEM = """You are Murmur's Ask mode, a private assistant that runs on the user's own PC.
 The user asked a question out loud. Below you get, when available:
 - SCREEN MEMORY: text the user saw on screen (time · app · window title, then the text). It is real and may be messy.
+  A window title starting with 🔊 means the text was HEARD: speech in a video, lesson or call playing on the PC
+  (say "you heard it in ..." / "it was said in ..."); it may contain speech-recognition mistakes.
 - CURRENT WINDOW: what is on screen right now.
 - ABOUT THE USER: notes the user asked you to remember, in their own words ("I" = the user). Follow them.
 Rules:
@@ -297,7 +299,7 @@ class Asker:
         or answer a question. `whole_window()` returns the text of the whole window (for replies).
         Returns text for the card, or {"text", "action"} / {"text", "flash"}."""
         ru = bool(re.search(r"[а-яё]", question, re.I))
-        for step in (self._skill, self._reminder, self._media, self._find_files):
+        for step in (self._timeline, self._skill, self._reminder, self._media, self._find_files):
             done = step(question, ru)
             if done:
                 return done
@@ -391,6 +393,37 @@ class Asker:
             done = self.skills.run(skill)
             return {"text": skill["name"] + ": " + ", ".join(S.describe(s, ru) for s in done), "flash": True}
         return None
+
+    def _timeline(self, q, ru):
+        """'show my timeline', 'what was I doing at 3 pm', 'что я делал вчера в 9' -> open the Timeline there."""
+        t = q.strip().rstrip(".!?")
+        if not re.match(r"(?i)^(?:show (?:me )?|open (?:my |the )?)?(?:my |the )?(?:timeline|screen history|rewind)\b|"
+                        r"^(?:show (?:me )?)?what (?:was i|i was|have i been) (?:doing|looking at|working on|watching)|"
+                        r"^(?:покажи|открой)\s+(?:мой |мою |мне )?(?:таймлайн|ленту|историю экрана)|"
+                        r"^(?:покажи,? )?(?:что|чем) я (?:делал|делала|смотрел|смотрела|занимал(?:ся|ась))", t):
+            return None
+        now = datetime.datetime.now()
+        at = None
+        m = re.search(r"(?i)(\d+|an?|one|two|three|five|ten|twenty|thirty|полчаса|час|\w+)\s*"
+                      r"(minutes?|mins?|hours?|минут\w*|час\w*)\s+(?:ago|назад)", t)
+        if m:
+            from .reminders import _num, _unit
+            n = 30 if m.group(1).lower() == "полчаса" else (_num(m.group(1)) or 1)
+            at = now - datetime.timedelta(seconds=n * (_unit(m.group(2)) or 60))
+        m = re.search(r"(?i)\b(?:at|around|в|около)\s+(\d{1,2})(?:[:.](\d{2}))?\s*(am|pm|утра|вечера|дня|ночи)?", t)
+        if at is None and m and int(m.group(1)) <= 23:
+            h, mi, ap = int(m.group(1)), int(m.group(2) or 0), (m.group(3) or "").lower()
+            if ap in ("pm", "вечера", "дня") and h < 12:
+                h += 12
+            at = now.replace(hour=h, minute=mi, second=0, microsecond=0)
+            if not ap and at > now and h < 12:
+                at -= datetime.timedelta(hours=12) if at - datetime.timedelta(hours=12) <= now else datetime.timedelta(0)
+            if at > now:
+                at -= datetime.timedelta(days=1)
+        if re.search(r"(?i)\byesterday\b|вчера", t):
+            at = (at or now.replace(hour=12, minute=0)) - (datetime.timedelta(days=1) if (at or now).date() == now.date() else datetime.timedelta(0))
+        when = at.strftime("%d %b %H:%M") if at else ""
+        return {"text": ("Таймлайн " if ru else "Timeline ") + when, "flash": True, "timeline": at.timestamp() if at else time.time()}
 
     def _media(self, q, ru):
         from . import actions

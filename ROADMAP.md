@@ -73,6 +73,17 @@ Measured: ~50-120 ms and ~0.25 s CPU per read (0.035% CPU on average at one read
 RAM, stopped after 3 idle minutes; full-screen windows (games, video) are skipped. Apps that answer
 accessibility slowly (WhatsApp: 2.4 s) are read by OCR instead, or only every 3 minutes when OCR is off.
 
+### Full edition: screenshots, Timeline, audio memory, edition switch
+**Status: done (2026-12-15).** One switch (Hub > Home, tray > Edition) turns Light into Full, with a confirmation.
+- Screenshots of the monitor you're on when it changes (48x27 difference check), every 5 s at most, backing off to
+  30 s while frames bring no new text (videos); OCR text goes to the same search; JPEG q60 1600 px (~180 KB);
+  7 days / 5 GB cap; skipped when idle, for excluded/private windows and full-screen games.
+- Timeline window: day strip coloured by app, scrub, search jumps to the screenshot, delete hour/day.
+- Audio memory (separate opt-in): WASAPI loopback of the default output (soundcard), chunks cut at pauses,
+  transcribed in the background with the already-loaded Whisper (beam 1); text only. TTS lesson test: word-perfect
+  EN + RU, 0.5-0.7 s per 10-12 s chunk; searchable.
+- Measured: capture 0.27 s CPU per screenshot; loop idle cost ~1% of one core; OCR helper 110 MB while in use.
+
 ### Full edition, second switch: the agent
 **Status: done (2026-12-15), off by default (Hub > Settings > Agent).** Requests the fixed commands don't cover go to
 the local model (qwen3.5:9b, tool calling) with 13 safe tools: search_memory, read_screen, open, web_search,

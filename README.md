@@ -42,6 +42,31 @@ Things you can say:
 - Whispering works: quiet audio is boosted automatically
 - Any language Whisper knows (99), auto-detected. Set *Only detect these* to `en, ru` if you switch between those two
 
+## Two editions: Light and Full
+Switch in Hub → Home or the tray (**Edition**). Every Full feature can also be turned on by itself.
+
+| | **Light** (default) | **Full** |
+|---|---|---|
+| Dictation, Ask, reminders, skills | ✓ | ✓ |
+| Screen memory | text only, opt-in | + **screenshots when the screen changes** and their text (Windows OCR) |
+| Apps that hide their text (Claude, WhatsApp) | – | read with OCR |
+| **Timeline** (Rewind-style: scroll through your day, search, jump to the moment) | text | screenshots + text |
+| Agent (your model chains Murmur's safe tools) | – | ✓ |
+| Audio memory (what was **said** in videos, lessons, calls) | its own opt-in in both | |
+
+Full asks before switching on, keeps screenshots 7 days / 5 GB (oldest go first) and text 30 days, in the
+encrypted memory folder; it skips password managers, private windows, sign-in pages and full-screen games.
+Measured: ~0.27 s of CPU per screenshot (grab 30 ms, OCR 200 ms, JPEG 30 ms, ~180 KB at 1080p), only when the
+screen changes, every 5 s at most and every 30 s for videos; nothing while you're away.
+
+**Timeline**: tray → Screen memory → Timeline, Hub → Memory, or say *"Murmur, show my timeline"* /
+*"Murmur, what was I doing at 3 pm"* / *"что я делал вчера в 7 вечера"*. Drag on the coloured strip (one colour per
+app), ← → to step, Ctrl+F to search; delete any hour or day.
+
+**Audio memory** (off; Hub → Memory): listens to what the PC *plays* (never the microphone), transcribes speech in
+the background with the dictation model (never during a dictation, never while your own models use the GPU),
+and keeps only the text: *"Murmur, what did the teacher say about the test?"*. 12 s of a lesson takes ~0.7 s.
+
 ### Two modes (switch: right-click the indicator, the tray menu, or `Ctrl + Alt + M`)
 - **Prompt mode** (white indicator): your speech becomes a clear, complete prompt for an AI chat. Every idea you said is kept.
 - **Everyday mode** (blue indicator): normal dictation for messages, emails and notes.

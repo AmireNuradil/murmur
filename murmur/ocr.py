@@ -180,6 +180,10 @@ class OCR:
         if r - l < 80 or b - t < 40:
             return ""
         img = ImageGrab.grab(bbox=(l, t, r, b), all_screens=True)
+        return self.read_pil(img)
+
+    def read_pil(self, img):
+        """OCR a PIL image (saved for the call only, then deleted)."""
         if max(img.size) > 4000:                                  # OCR engine limit
             k = 4000 / max(img.size)
             img = img.resize((int(img.width * k), int(img.height * k)))
@@ -246,6 +250,18 @@ def window_rect(hwnd):
     if user32.GetWindowRect(wintypes.HWND(hwnd), ctypes.byref(r)):
         return r.left, r.top, r.right, r.bottom
     return None
+
+
+def monitor_rect(hwnd):
+    """The rectangle of the monitor the window is on (screen pixels)."""
+    from .winapi import MONITORINFO
+    mon = user32.MonitorFromWindow(hwnd, 2)
+    mi = MONITORINFO()
+    mi.cbSize = ctypes.sizeof(MONITORINFO)
+    if not user32.GetMonitorInfoW(mon, ctypes.byref(mi)):
+        return None
+    m = mi.rcMonitor
+    return m.left, m.top, m.right, m.bottom
 
 
 def is_fullscreen(hwnd):
