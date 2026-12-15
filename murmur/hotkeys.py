@@ -57,8 +57,11 @@ class HotkeyEngine(threading.Thread):
         mode_prev = False
         cancel_prev = False
         fg_next = 0.0
+        last_active = time.time()
         while True:
-            time.sleep(0.008)
+            # 125 checks/s while keys are in use, 33/s when nothing is happening (saves CPU all day;
+            # the first press is seen at most 30 ms later, and the mic pre-roll covers that)
+            time.sleep(0.008 if state != IDLE or time.time() - last_active < 1.5 else 0.03)
             try:
                 if time.time() >= fg_next:
                     fg_next = time.time() + 0.25
@@ -85,6 +88,8 @@ class HotkeyEngine(threading.Thread):
                 if m_dn and not mode_prev and state == IDLE:
                     self.ctl.toggle_mode()
                 mode_prev = m_dn
+                if c_dn or d_dn or esc or p_dn or m_dn:
+                    last_active = now
 
                 # ---- mouse side buttons: one toggles dictation, the other is Enter
                 try:
@@ -92,6 +97,7 @@ class HotkeyEngine(threading.Thread):
                 except queue.Empty:
                     ev = None
                 if ev:
+                    last_active = now
                     if ev == self.cfg.get("mouse_dictate_button", "x1"):
                         if state == IDLE:
                             mode = "dictate"

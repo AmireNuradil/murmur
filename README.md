@@ -126,7 +126,7 @@ Rebuild everything: `train/make_data.py` → `train/run_v4.py <murmur folder>` (
 ## Memory use (kept low on purpose)
 - Speech model: Whisper large-v3-turbo in int8, about 1.2 GB of VRAM. After 30 idle minutes it leaves the GPU and reloads (~3 s) when you press the button, overlapping your speech.
 - Editor: 1.66 GB (or 0.55 GB for the light one), only while you use it; it starts loading the moment you press the button.
-- Murmur itself: ~0.3% of one CPU core and ~320 MB of RAM while idle. Screen memory adds ~10 MB; the optional OCR helper ~110 MB while in use.
+- Murmur itself: ~0.8% of one CPU core (0.05% of the whole CPU) and ~250 MB of RAM while idle. Screen memory adds ~10 MB; the optional OCR helper ~110 MB while in use.
 - Ask mode: 0 while idle; your qwen3.5:9b only while answering (free VRAM only, unloaded after 30 s).
 
 ## Notes

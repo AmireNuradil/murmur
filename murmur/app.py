@@ -91,13 +91,15 @@ class Controller:
         try:
             while True:
                 fn, a, kw = self.uiq.get_nowait()
+                self._ui_busy = time.time()
                 try:
                     fn(*a, **kw)
                 except Exception:
                     log.exception("ui call failed")
         except queue.Empty:
             pass
-        self.root.after(15, self._pump)
+        # fast while things happen, relaxed when idle (a new request waits at most 60 ms)
+        self.root.after(15 if time.time() - getattr(self, "_ui_busy", 0) < 2 else 60, self._pump)
 
     def tray_photo(self):
         if self._photo is None:
