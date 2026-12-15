@@ -377,8 +377,11 @@ class Controller:
         dur = len(audio) / 16000
         if dur < 0.3:
             return
-        # context: text of the window being dictated into (spelling hints only; never stored or sent)
-        if self.cfg.get("context_from_window", True) and job.mode != "command" and job.ctx is not None:
+        # context: text of the window being dictated into (spelling hints only; never stored or sent).
+        # Read WHILE Whisper transcribes: slow apps (WhatsApp) or OCR then cost no extra time.
+        ctx_box = {}
+
+        def read_context():
             try:
                 if winapi.foreground().get("app") == job.ctx.get("app"):
                     wc = winapi.window_context()
@@ -386,9 +389,13 @@ class Controller:
                             and job.ctx.get("hwnd"):
                         from .ocr import read_hidden            # e.g. the Claude app: names on screen via OCR
                         wc = dict(wc, visible=read_hidden(job.ctx["hwnd"], job.ctx.get("app", ""))[-6000:])
-                    job.ctx = dict(job.ctx, context=wc)
+                    ctx_box["context"] = wc
             except Exception as e:
                 log.debug("window context unavailable: %s", e)
+        ctx_thread = None
+        if self.cfg.get("context_from_window", True) and job.mode != "command" and job.ctx is not None:
+            ctx_thread = threading.Thread(target=read_context, daemon=True, name="window-context")
+            ctx_thread.start()
         selection = ""
         if job.mode == "command":
             winapi.wait_modifiers_released()
@@ -399,6 +406,10 @@ class Controller:
             self.model_ready.wait()
         t0 = time.time()
         raw, info = self.stt.transcribe(audio, hotwords=self.cleaner.hotwords())
+        if ctx_thread is not None:
+            ctx_thread.join(timeout=1.5)               # usually long done; never hold a dictation for it
+            if "context" in ctx_box:
+                job.ctx = dict(job.ctx, context=ctx_box["context"])
         if gen != self.cancel_gen:
             return
         if not raw.strip():
