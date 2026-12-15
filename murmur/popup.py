@@ -97,18 +97,18 @@ class Popup:
         hint = "Click where it should go, then Insert (or Ctrl+V)" if reason == "not_typed" else ""
         if hint:
             tk.Label(row, text=hint, bg=BG, fg=DIM, font=self._font(9)).pack(side="left")
-        if action:                         # e.g. ("Forget", fn): fn() returns the text to show after
-            label, fn = action
-            def run():
-                try:
-                    done = fn()
-                except Exception as e:
-                    done = f"Failed: {e}"
-                if done:
-                    self.show(done, "answer", question)
-                else:
-                    self.hide()
-            self._button(row, label, run, primary=True).pack(side="right")
+        if action:                         # ("Forget", fn) or a list of them; fn() returns the text to show after
+            for i, (label, fn) in enumerate(action if isinstance(action, list) else [action]):
+                def run(fn=fn):
+                    try:
+                        done = fn()
+                    except Exception as e:
+                        done = f"Failed: {e}"
+                    if done:
+                        self.show(done, "answer", question)
+                    else:
+                        self.hide()
+                self._button(row, label, run, primary=i == 0).pack(side="right", padx=(0, self._px(8) if i else 0))
         else:
             self._button(row, "Insert", self._insert, primary=True).pack(side="right")
         self._copy_btn = self._button(row, "Copy", self._copy)
@@ -138,7 +138,7 @@ class Popup:
                             line, n = line[cut:], n + 1
                     else:
                         line = trial
-            body.config(height=max(1, min(14 if reason == "answer" else 8, n)))
+            body.config(height=max(1, min(14 if reason in ("answer", "reminder") else 8, n)))
             w.update_idletasks()
         except Exception:
             pass

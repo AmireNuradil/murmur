@@ -2,6 +2,7 @@
 import datetime
 import difflib
 import re
+import threading
 import tkinter as tk
 from tkinter import messagebox, ttk
 
@@ -73,6 +74,7 @@ class Hub:
         self._tab_styles(nb)
         self._tab_memory(nb)
         self._tab_about(nb)
+        self._tab_skills(nb)
         self._tab_settings(nb)
 
     # ------------------------------------------------------------------ home
@@ -454,6 +456,50 @@ class Hub:
         self._mem_status()
 
     # ------------------------------------------------------------------ about me
+    def _tab_skills(self, nb):
+        from . import skills as S
+        f = ttk.Frame(nb, padding=PAD)
+        nb.add(f, text="  Skills  ")
+        ttk.Label(f, text="Your voice shortcuts. Teach one: “Murmur, when I say study mode, open Notion and YouTube and set a "
+                          "timer for 25 minutes” → press Save on the card. Run it: “Murmur, study mode”. Steps can open "
+                          "sites, apps and folders, search, set timers, and control music and volume.",
+                  style="Cap.TLabel", wraplength=820).pack(anchor="w")
+        cols = ("steps",)
+        self.skill_tree = ttk.Treeview(f, columns=cols, show="tree headings", height=14)
+        self.skill_tree.heading("#0", text="Say “Murmur, …”")
+        self.skill_tree.heading("steps", text="What it does")
+        self.skill_tree.column("#0", width=200, stretch=False)
+        self.skill_tree.column("steps", width=600)
+        btns = ttk.Frame(f)
+        btns.pack(side="bottom", fill="x", pady=(PAD, 0))
+        self.skill_tree.pack(fill="both", expand=True, pady=PAD)
+        store = S.Skills(getattr(self.ctl, "reminders", None))
+
+        def refresh():
+            self.skill_tree.delete(*self.skill_tree.get_children())
+            for s in store.load():
+                self.skill_tree.insert("", "end", iid=s["name"], text=s["name"],
+                                       values=(" → ".join(S.describe(x) for x in s["steps"]),))
+
+        def chosen():
+            sel = self.skill_tree.selection()
+            return next((s for s in store.load() if s["name"] == sel[0]), None) if sel else None
+
+        def run():
+            s = chosen()
+            if s:
+                threading.Thread(target=store.run, args=(s,), daemon=True).start()
+
+        def delete():
+            s = chosen()
+            if s and messagebox.askyesno("Murmur", f"Delete the skill “{s['name']}”?", parent=self.win):
+                store.delete(s["name"])
+                refresh()
+        ttk.Button(btns, text="Delete", command=delete).pack(side="right")
+        ttk.Button(btns, text="Run", command=run).pack(side="right", padx=(0, PAD))
+        ttk.Button(btns, text="Refresh", command=refresh).pack(side="left")
+        refresh()
+
     def _tab_about(self, nb):
         from . import ask
         f = ttk.Frame(nb, padding=PAD)

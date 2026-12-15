@@ -284,6 +284,76 @@ class Reminders(TempDir):
         r.stop()
 
 
+class SkillsAndActions(TempDir):
+    def setUp(self):
+        super().setUp()
+        import murmur.skills as S
+        import murmur.reminders as R
+        import murmur.actions as A
+        self.S, self.R, self.A = S, R, A
+        self.old = (S.PATH, R.PATH, A.open_target, A.run_media, A.find_app)
+        self.roots = list(A.FILE_ROOTS)
+        S.PATH = os.path.join(self.tmp, "skills.json")
+        R.PATH = os.path.join(self.tmp, "reminders.json")
+        self.opened, self.media = [], []
+        A.open_target = self.opened.append                       # nothing opens on screen in tests
+        A.run_media = lambda a, v=None: self.media.append((a, v))
+        A.find_app = lambda t: {"steam": "steam.lnk", "telegram": "telegram.lnk"}.get(t.lower())
+
+    def tearDown(self):
+        self.S.PATH, self.R.PATH, self.A.open_target, self.A.run_media, self.A.find_app = self.old
+        self.A.FILE_ROOTS[:] = self.roots
+        super().tearDown()
+
+    def test_media_phrases(self):
+        m = self.A.media_command
+        self.assertEqual(m("pause the music"), ("play_pause", None))
+        self.assertEqual(m("следующая песня"), ("next", None))
+        self.assertEqual(m("громкость на 40"), ("set_volume", 40))
+        self.assertEqual(m("turn the volume to 30"), ("set_volume", 30))
+        for not_media in ("play despacito", "next week plans", "turn down for what"):
+            self.assertIsNone(m(not_media))
+
+    def test_teach_save_run_delete(self):
+        from murmur.ask import Asker
+        r = self.R.Reminders(lambda t: None)
+        a = Asker(offline_config(), None, None, r)
+        card = a.handle("When I say study mode, open Notion and YouTube and set a timer for 25 minutes.")
+        self.assertIn("1. Open Notion", card["text"])
+        self.assertIn("Timer 25 min", card["text"])
+        self.assertEqual(self.S.Skills().load(), [])             # nothing saved before Save is pressed
+        card["action"][1]()
+        out = a.handle("study mode")
+        self.assertEqual(self.opened, ["https://www.notion.so", "https://www.youtube.com"])
+        self.assertEqual(len(r.pending()), 1)
+        self.assertTrue(out["flash"])
+        card = a.handle("Когда я скажу «игровой режим», открой Steam и Discord")
+        card["action"][1]()
+        a.handle("игровой режим.")
+        self.assertEqual(self.opened[-2:], ["steam.lnk", "https://discord.com/app"])
+        self.assertIn("study mode", a.handle("what skills do I have"))
+        a.handle("delete the skill study mode")
+        self.assertEqual([s["name"] for s in self.S.Skills().load()], ["игровой режим"])
+        self.assertIsNone(a._skill("what time is my exam", False))
+        r.stop()
+
+    def test_media_and_files_in_ask(self):
+        from murmur.ask import Asker
+        a = Asker(offline_config(), None, None, None)
+        self.assertTrue(a.handle("pause the music")["flash"])
+        self.assertEqual(self.media, [("play_pause", None)])
+        os.makedirs(os.path.join(self.tmp, "school"))
+        for n in ("Physics homework 3.docx", "history_presentation.pptx", "notes.txt"):
+            open(os.path.join(self.tmp, "school", n), "w").close()
+        self.A.FILE_ROOTS[:] = [self.tmp]
+        card = a.handle("find my physics homework")
+        self.assertIn("Physics homework 3.docx", card["text"])
+        card["action"][0][1]()
+        self.assertTrue(self.opened[-1].endswith("Physics homework 3.docx"))
+        self.assertIn("history_presentation", a.handle("найди презентацию history")["text"])
+        self.assertIsNone(a._find_files("where is Aigerim going", False))
+
+
 class History(TempDir):
     def test_audio_saved_and_removed_with_entry(self):
         import numpy as np

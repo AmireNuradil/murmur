@@ -258,8 +258,10 @@ def link_user_model(name, private_dir):
 
 class Asker:
     def __init__(self, cfg, llm, memory, reminders=None):
+        from .skills import Skills
         self.cfg, self.llm, self.memory = cfg, llm, memory
         self.reminders = reminders
+        self.skills = Skills(reminders)
 
     @staticmethod
     def wake(text):
@@ -283,9 +285,10 @@ class Asker:
         or answer a question. `whole_window()` returns the text of the whole window (for replies).
         Returns text for the card, or {"text", "action"} / {"text", "flash"}."""
         ru = bool(re.search(r"[а-яё]", question, re.I))
-        done = self._reminder(question, ru)
-        if done:
-            return done
+        for step in (self._skill, self._reminder, self._media, self._find_files):
+            done = step(question, ru)
+            if done:
+                return done
         m = OPEN.match(question)
         if m:
             done = self.open(m.group(2).strip(" .!?"), ru)
@@ -321,6 +324,80 @@ class Asker:
             return {"text": ("Забыть эту заметку?\n" if ru else "Forget this note?\n") + guess,
                     "action": ("Забыть" if ru else "Forget", confirm)}
         return self.ask(question, window)
+
+    def _skill(self, q, ru):
+        """Teach ('when I say X, open Y and Z'), list, delete or run one of your skills."""
+        from . import skills as S
+        taught = S.parse_teach(q)
+        if taught:
+            name, raw = taught
+            steps = S.plan_steps(raw)
+            good = [s for s in steps if s["kind"] != "unknown"]
+            lines = "\n".join(f"{i}. {S.describe(s, ru)}" for i, s in enumerate(steps, 1))
+            if not good:
+                return (f"Не понял шаги для «{name}»:\n" if ru else f"I couldn't understand the steps for \"{name}\":\n") + lines + \
+                    ("\nМогу: открыть сайт/приложение/папку, искать, таймер, музыка и громкость." if ru else
+                     "\nI can: open a site/app/folder, search, set a timer, music and volume.")
+            head = (f"Новый навык «{name}»:\n" if ru else f"New skill \"{name}\":\n")
+            tail = (f"\nСкажите «Мурмур, {name}», чтобы запустить." if ru else f"\nSay \"Murmur, {name}\" to run it.")
+
+            def save():
+                self.skills.add(name, good, q)
+                return ("Сохранил навык «%s»." if ru else "Saved the skill \"%s\".") % name
+            return {"text": head + lines + tail, "action": ("Сохранить" if ru else "Save", save)}
+        if S.LIST.match(q):
+            items = self.skills.load()
+            if not items:
+                return ("Навыков пока нет. Скажите: «Мурмур, когда я скажу учёба, открой Notion и YouTube»." if ru else
+                        "No skills yet. Say: \"Murmur, when I say study mode, open Notion and YouTube\".")
+            return "\n".join(f"{s['name']}: " + ", ".join(S.describe(x, ru) for x in s["steps"]) for s in items)
+        m = S.DELETE.match(q.rstrip(".!?"))
+        if m:
+            gone = self.skills.delete(m.group(1) or m.group(2))
+            if not gone:
+                return "Нет такого навыка." if ru else "There's no skill with that name."
+            return {"text": (f"Удалил навык «{gone['name']}»." if ru else f"Deleted the skill \"{gone['name']}\"."), "flash": True}
+        skill = self.skills.find(q)
+        if skill:
+            done = self.skills.run(skill)
+            return {"text": skill["name"] + ": " + ", ".join(S.describe(s, ru) for s in done), "flash": True}
+        return None
+
+    def _media(self, q, ru):
+        from . import actions
+        mc = actions.media_command(q)
+        if not mc:
+            return None
+        actions.run_media(*mc)
+        labels = {"play_pause": "⏯", "next": "⏭", "previous": "⏮", "mute": "🔇", "volume_up": "🔊 +10%", "volume_down": "🔉 −10%"}
+        return {"text": labels.get(mc[0], f"🔊 {mc[1]}%"), "flash": True}
+
+    def _find_files(self, q, ru):
+        """'find my physics homework' / 'найди презентацию по истории': files by NAME in your user folders."""
+        from . import actions
+        m = actions.FIND.match(q.strip().rstrip(".!?"))
+        if not m:
+            return None
+        wants_file = bool(actions.FILE_WORDS.search(q))
+        words = [w for w in re.findall(r"\w+", m.group(1).lower())
+                 if w not in STOP and not actions.FILE_WORDS.fullmatch(w) and len(w) >= 2]
+        found = actions.find_files(words) if words else []
+        if not found:
+            if wants_file:
+                return "Не нашёл такой файл в ваших папках." if ru else "I couldn't find a file like that in your folders."
+            return None                          # "where is Aigerim going?" is a question for the memory
+        home = os.path.expanduser("~")
+        lines = "\n".join(f"{i}. {os.path.basename(p)}  ·  {os.path.dirname(p).replace(home, '~')}" for i, p in enumerate(found[:6], 1))
+        top = found[0]
+
+        def open_it():
+            actions.open_target(top)
+            return None
+
+        def show():
+            actions.show_in_folder(top)
+            return None
+        return {"text": lines, "action": [("Открыть" if ru else "Open", open_it), ("Показать в папке" if ru else "Show in folder", show)]}
 
     def _reminder(self, q, ru):
         """Set / list / cancel reminders and timers. None when the request is about something else."""
@@ -376,7 +453,7 @@ class Asker:
                 actions.open_target(hit["url"])
                 return {"text": ("Открываю: " if ru else "Opening: ") + hit["title"][:80] + "\n" + hit["url"],
                         "flash": False}
-        app = actions.find_app(target)
+        app = actions.find_app(target) or actions.WEB_APPS.get(actions._norm(target))
         if app:
             actions.open_target(app)
             return said(os.path.splitext(os.path.basename(app))[0] if os.path.isabs(app) else target)

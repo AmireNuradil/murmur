@@ -119,6 +119,8 @@ class Controller:
         threading.Thread(target=self._worker, daemon=True, name="worker").start()
         threading.Thread(target=self._janitor, daemon=True, name="janitor").start()
         self.memory.start()
+        from . import actions
+        actions.prefetch()                     # app list for "Murmur, open …" (Store apps take ~2 s to list)
         self.reminders.start()
         self.hotkeys.start()
         self._configure_mouse()
