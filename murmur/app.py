@@ -131,7 +131,7 @@ class Controller:
                     v = False
                 self._gpu_check = (time.time(), v)
             return v
-        self.audio_memory = AudioMemory(cfg, self.memory, self.stt,
+        self.audio_memory = AudioMemory(self.cfg, self.memory, self.stt,
                                         busy=lambda: self.busy > 0 or self.recorder_active(), gpu_taken=gpu_taken)
         self.audio_memory.start()
         from . import actions

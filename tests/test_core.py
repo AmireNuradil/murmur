@@ -503,6 +503,20 @@ class Suggestions(unittest.TestCase):
         self.assertEqual(suggest_terms([{"text": t} for t in said], ["aigerim"], {"cs too": "CS2"}), ["Daniyar"])
 
 
+class StaticChecks(unittest.TestCase):
+    def test_no_undefined_names(self):
+        """An undefined name in startup code once kept Murmur from starting at all (silently, at boot)."""
+        try:
+            from pyflakes import api, reporter
+        except ImportError:
+            self.skipTest("pyflakes not installed (pip install pyflakes)")
+        import io
+        out = io.StringIO()
+        api.checkRecursive([os.path.join(ROOT, "murmur")], reporter.Reporter(out, out))
+        bad = [l for l in out.getvalue().splitlines() if "undefined name" in l or "referenced before assignment" in l]
+        self.assertEqual(bad, [])
+
+
 class History(TempDir):
     def test_audio_saved_and_removed_with_entry(self):
         import numpy as np
