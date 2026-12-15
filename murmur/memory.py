@@ -55,6 +55,7 @@ class ScreenMemory:
         self._lock = threading.Lock()
         self._db = None
         self.captures = 0
+        self._slow = {}                   # app -> seconds its accessibility text took (slow apps get read less)
         self._stop = threading.Event()
 
     # ---------------------------------------------------------------- storage
@@ -206,10 +207,19 @@ class ScreenMemory:
     def _capture(self, hwnd, app, title):
         if self._uia is None:
             self._uia = winapi._UIA()          # own UI Automation thread: never delays dictation
-        got = self._uia.window_text(hwnd, browser=app in BROWSERS, timeout=2.0) or {}
+        ocr_on = self.cfg.get("read_hidden_text", False)
+        if ocr_on and self._slow.get(app, 0) > 0.8 and app not in BROWSERS:
+            got = {}                                       # slow app: its pixels are cheaper than asking it
+        else:
+            t = time.time()
+            got = self._uia.window_text(hwnd, browser=app in BROWSERS, timeout=2.0) or {}
+            self._slow[app] = time.time() - t
         if PRIVATE_TITLE.search(got.get("name", "")):     # incognito/InPrivate shows in the accessible name
             return
         text = got.get("text", "")
+        if len(text.strip()) < 40 and self.cfg.get("read_hidden_text", False):
+            from .ocr import read_hidden                      # apps that hide their text: read the pixels
+            text = read_hidden(hwnd, app)
         if got.get("url"):
             text = "URL: " + got["url"] + "\n" + text
         lines, new = [], []
@@ -253,7 +263,10 @@ class ScreenMemory:
                     last_key, changed_at = key, now
                     continue
                 settled = now - changed_at >= 1.5
-                due = now - self._last.get(key, 0) >= float(self.cfg.get("memory_active_seconds", 45))
+                every = float(self.cfg.get("memory_active_seconds", 45))
+                if self._slow.get(app, 0) > 0.8 and not self.cfg.get("read_hidden_text", False):
+                    every = max(every, 180)                # an app that answers slowly is asked less often
+                due = now - self._last.get(key, 0) >= every
                 if settled and due and idle_seconds() < 30:
                     self._last[key] = now
                     self._capture(hwnd, app, title)

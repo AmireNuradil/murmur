@@ -378,7 +378,12 @@ class Controller:
         if self.cfg.get("context_from_window", True) and job.mode != "command" and job.ctx is not None:
             try:
                 if winapi.foreground().get("app") == job.ctx.get("app"):
-                    job.ctx = dict(job.ctx, context=winapi.window_context())
+                    wc = winapi.window_context()
+                    if not (wc.get("value") or wc.get("visible")) and self.cfg.get("read_hidden_text", False) \
+                            and job.ctx.get("hwnd"):
+                        from .ocr import read_hidden            # e.g. the Claude app: names on screen via OCR
+                        wc = dict(wc, visible=read_hidden(job.ctx["hwnd"], job.ctx.get("app", ""))[-6000:])
+                    job.ctx = dict(job.ctx, context=wc)
             except Exception as e:
                 log.debug("window context unavailable: %s", e)
         selection = ""
@@ -409,8 +414,14 @@ class Controller:
             self.ui(self.overlay.set_persistent, "Thinking…")
             try:
                 hwnd = (job.ctx or {}).get("hwnd")
+                def whole_window():
+                    got = winapi.whole_window_text(hwnd)
+                    if len((got or {}).get("text", "").strip()) < 40 and self.cfg.get("read_hidden_text", False):
+                        from .ocr import read_hidden
+                        got = dict(got or {}, text=read_hidden(hwnd, (job.ctx or {}).get("app", "")))
+                    return got
                 answer = self.asker.handle(question, (job.ctx or {}).get("context"),
-                                           whole_window=(lambda: winapi.whole_window_text(hwnd)) if hwnd else None)
+                                           whole_window=whole_window if hwnd else None)
             except Exception as e:
                 log.warning("Ask mode failed: %s", e)
                 answer = "Sorry, I couldn't answer that (the model didn't respond)."
@@ -528,6 +539,12 @@ class Controller:
     def quit(self):
         try:
             self.memory.stop()
+            try:
+                from . import ocr
+                if ocr._shared:
+                    ocr._shared.stop()
+            except Exception:
+                pass
             self.llm.stop_server()
             self.mouse.stop()
             self.recorder.shutdown()

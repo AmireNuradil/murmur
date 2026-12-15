@@ -211,6 +211,21 @@ class Actions(unittest.TestCase):
         self.assertIsNone(find_app("zzqx unknown app"))
 
 
+class OcrFixes(unittest.TestCase):
+    def test_lookalikes_and_digits(self):
+        from murmur.ocr import fix_lookalikes as f
+        cases = {"Murmur 0CR test": "Murmur OCR test",
+                 "Aigerim: are yoи coming to the physics olympiad tomorrow?": "Aigerim: are you coming to the physics olympiad tomorrow?",
+                 "Daniyar: l'm in. Bring the 011amaClient notes too.": "Daniyar: I'm in. Bring the OllamaClient notes too.",
+                 "RTX 5060 vs 4060: 22% faster at 1440р": "RTX 5060 vs 4060: 22% faster at 1440p",
+                 "CS2 and Qwen2.5 v10 on the 1st day, 10x faster, 144hz": "CS2 and Qwen2.5 v10 on the 1st day, 10x faster, 144hz",
+                 "Начало в 9:00, кабинет 214. Не забудь калькулятор!": "Начало в 9:00, кабинет 214. Не забудь калькулятор!",
+                 "Скачай Ollama и запусти qwen3.5": "Скачай Ollama и запусти qwen3.5"}
+        for raw, want in cases.items():
+            with self.subTest(raw=raw):
+                self.assertEqual(f(raw), want)
+
+
 class History(TempDir):
     def test_audio_saved_and_removed_with_entry(self):
         import numpy as np

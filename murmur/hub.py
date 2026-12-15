@@ -418,7 +418,12 @@ class Hub:
                         command=toggle).pack(side="left")
         ttk.Button(top, text="Delete everything", command=self._mem_forget).pack(side="right")
         ttk.Button(top, text="Pause 1 hour", command=lambda: (mem.pause(60), self._mem_status())).pack(side="right", padx=4)
-        ttk.Label(f, text="Only text, no screenshots · only when you switch windows or keep working · stays on this PC, "
+        self.ocr_on = tk.BooleanVar(value=bool(self.cfg.get("read_hidden_text")))
+        ttk.Checkbutton(f, text="Also read apps that hide their text, like the Claude app (Windows OCR: a screenshot "
+                                "of that window is read and deleted at once; full-screen games are skipped)",
+                        variable=self.ocr_on, command=lambda: self.cfg.update(read_hidden_text=bool(self.ocr_on.get()))
+                        ).pack(anchor="w", pady=(4, 0))
+        ttk.Label(f, text="Only text is kept · only when you switch windows or keep working · stays on this PC, "
                           "encrypted for your Windows account · never password fields, private/incognito windows or "
                           "password managers · deleted after " + str(self.cfg.get("memory_days", 14)) + " days",
                   style="Cap.TLabel", wraplength=800).pack(anchor="w", pady=(4, 0))

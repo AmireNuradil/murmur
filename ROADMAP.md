@@ -65,6 +65,14 @@ to make Prompt mode understand what "this", "that error", "the function above" r
   (guest mode rules: never while your own models are on the GPU). Optional: any API model you choose.
 - Budget: 0 at idle; while answering it borrows the GPU like today's editor.
 
+### Full edition, first switch: reading apps that hide their text
+**Status: done (2026-12-15), off by default (Hub > Memory).** Windows' own OCR reads the window's pixels when an
+app exposes no text (Claude app, WhatsApp, images): screen memory, dictation spelling hints and Ask replies.
+The screenshot lives only for the OCR call (in the encrypted memory folder) and is deleted at once.
+Measured: ~50-120 ms and ~0.25 s CPU per read (0.035% CPU on average at one read per 45 s), helper 110 MB
+RAM, stopped after 3 idle minutes; full-screen windows (games, video) are skipped. Apps that answer
+accessibility slowly (WhatsApp: 2.4 s) are read by OCR instead, or only every 3 minutes when OCR is off.
+
 ### Phase 3b - Ask mode actions
 **Status: done (2026-12-15).**
 - "Murmur, open YouTube / Telegram / my downloads / that Kubernetes page from this morning": sites, Start-menu
