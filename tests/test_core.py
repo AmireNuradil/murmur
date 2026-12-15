@@ -226,6 +226,64 @@ class OcrFixes(unittest.TestCase):
                 self.assertEqual(f(raw), want)
 
 
+class Reminders(TempDir):
+    def setUp(self):
+        super().setUp()
+        import murmur.reminders as R
+        self.R = R
+        self.old = R.PATH
+        R.PATH = os.path.join(self.tmp, "reminders.json")
+        self.fired = []
+
+    def tearDown(self):
+        self.R.PATH = self.old
+        super().tearDown()
+
+    def test_parse(self):
+        now = datetime.datetime(2026, 12, 15, 15, 0)
+        cases = {"remind me in 10 minutes to call mom": ("15:10", "Call mom"),
+                 "remind me at 7 to feed the cat": ("19:00", "Feed the cat"),
+                 "remind me tomorrow at 8 to take the charger": ("16 08:00", "Take the charger"),
+                 "set a timer for 5 minutes": ("15:05", "Timer (5 min)"),
+                 "timer 30 seconds": ("15:00:30", "Timer (30 s)"),
+                 "напомни через 20 минут выключить духовку": ("15:20", "Выключить духовку"),
+                 "напомни в 7 вечера позвонить Данияру": ("19:00", "Позвонить Данияру"),
+                 "поставь таймер на 5 минут": ("15:05", "Таймер (5 мин)")}
+        for said, (when, what) in cases.items():
+            with self.subTest(said=said):
+                due, got, _ = self.R.parse(said, now)
+                fmt = "%d %H:%M" if " " in when else ("%H:%M:%S" if when.count(":") == 2 else "%H:%M")
+                self.assertEqual((due.strftime(fmt), got), (when, what))
+        self.assertIsNone(self.R.parse("remind me what Aigerim said", now))
+
+    def test_fires_and_survives_restart(self):
+        r = self.R.Reminders(self.fired.append)
+        r.add(datetime.datetime.now() + datetime.timedelta(seconds=1), "Stretch")
+        time.sleep(1.8)
+        self.assertEqual(self.fired, ["Stretch"])
+        self.assertEqual(r.pending(), [])
+        r.add(datetime.datetime.now() - datetime.timedelta(minutes=10), "Missed one")   # came due while off
+        r.stop()
+        r2 = self.R.Reminders(self.fired.append)
+        r2.start()
+        time.sleep(1.0)
+        self.assertTrue(self.fired[-1].startswith("Missed one") and "Murmur was off" in self.fired[-1])
+
+    def test_ask_set_list_cancel(self):
+        from murmur.ask import Asker
+        r = self.R.Reminders(self.fired.append)
+        a = Asker(offline_config(), None, None, r)
+        self.assertIn("Call mom", a.handle("remind me in 10 minutes to call mom")["text"])
+        self.assertIn("Позвонить маме", a.handle("напомни через час позвонить маме")["text"])
+        self.assertEqual(len(r.pending()), 2)
+        self.assertIn("Call mom", a.handle("what reminders do I have"))
+        self.assertIn("Позвонить маме", a.handle("cancel the last reminder")["text"])
+        self.assertEqual(len(r.pending()), 1)
+        self.assertIn("Say when", a.handle("remind me to call mom"))
+        self.assertIsNone(a._reminder("remind me what Aigerim said", False))
+        r.stop()
+
+
 class History(TempDir):
     def test_audio_saved_and_removed_with_entry(self):
         import numpy as np

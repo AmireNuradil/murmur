@@ -257,8 +257,9 @@ def link_user_model(name, private_dir):
 
 
 class Asker:
-    def __init__(self, cfg, llm, memory):
+    def __init__(self, cfg, llm, memory, reminders=None):
         self.cfg, self.llm, self.memory = cfg, llm, memory
+        self.reminders = reminders
 
     @staticmethod
     def wake(text):
@@ -282,6 +283,9 @@ class Asker:
         or answer a question. `whole_window()` returns the text of the whole window (for replies).
         Returns text for the card, or {"text", "action"} / {"text", "flash"}."""
         ru = bool(re.search(r"[а-яё]", question, re.I))
+        done = self._reminder(question, ru)
+        if done:
+            return done
         m = OPEN.match(question)
         if m:
             done = self.open(m.group(2).strip(" .!?"), ru)
@@ -317,6 +321,44 @@ class Asker:
             return {"text": ("Забыть эту заметку?\n" if ru else "Forget this note?\n") + guess,
                     "action": ("Забыть" if ru else "Forget", confirm)}
         return self.ask(question, window)
+
+    def _reminder(self, q, ru):
+        """Set / list / cancel reminders and timers. None when the request is about something else."""
+        from . import reminders as R
+        if self.reminders is None:
+            return None
+        if re.search(r"(?i)^(?:what|which|show|list|any)\b.*\b(?:reminders|timers)\b|^(?:какие|покажи|список)\b.*(?:напоминани|таймер)", q):
+            items = self.reminders.pending()
+            if not items:
+                return "Напоминаний нет." if ru else "No reminders set."
+            fmt = lambda i: datetime.datetime.fromtimestamp(i["due"]).strftime("%d %b %H:%M") + " · " + i["what"]
+            return "\n".join(fmt(i) for i in items)
+        m = re.search(r"(?i)^(?:cancel|delete|remove|stop|отмени|удали|выключи)\s+(?:the\s+|my\s+)?(last\s+|all\s+|все\s+|последн\w*\s+)?"
+                      r"(?:reminders?|timers?|alarms?|напоминани\w*|таймер\w*|будильник\w*)", q)
+        if m:
+            items = self.reminders.pending()
+            if not items:
+                return "Напоминаний нет." if ru else "No reminders set."
+            which = (m.group(1) or "").strip().lower()
+            gone = items if which in ("all", "все") else [max(items, key=lambda i: float(i["id"]))]
+            for i in gone:
+                self.reminders.cancel(i["id"])
+            names = ", ".join(i["what"] for i in gone)
+            return {"text": ("Отменил: " if ru else "Cancelled: ") + names, "flash": True}
+        if not R.TRIGGER.match(q):
+            return None
+        got = R.parse(q)
+        if got is None:
+            if re.search(r"(?i)^remind me (?:what|who|where|when|how|which|about what)|^напомни,? (?:что|кто|где|когда|как|какой|какая)", q) \
+                    and not re.search(r"(?i)\b(?:in|at|через|в)\s+\d", q):
+                return None                       # "remind me what Aigerim said" is a memory question
+            return ("Скажите когда, например: «напомни через 10 минут позвонить маме»." if ru else
+                    "Say when, e.g. \"remind me in 10 minutes to call mom\".")
+        due, what, is_timer = got
+        self.reminders.add(due, what)
+        today = due.date() == datetime.date.today()
+        when = due.strftime("%H:%M") if today else due.strftime("%d %b %H:%M")
+        return {"text": (f"Напомню в {when}: {what}" if ru else f"I'll remind you at {when}: {what}"), "flash": True}
 
     def open(self, target, ru=False):
         """Open a site, a remembered link or an app. None if nothing matched (then it is answered as a question)."""

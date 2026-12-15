@@ -60,6 +60,7 @@ A sentence that merely starts with the word ("Murmur is great") is still typed.
 | *"Murmur, reply that I'll be 10 minutes late"* | Writes the reply from the chat on screen; press **Insert** to put it in |
 | *"Murmur, write an email to Mr. Smith asking for two more days"* / *"translate this to English"* | Writes the draft |
 | *"Murmur, remember that I call Counter-Strike 2 just CS2"* / *"Murmur, forget …"* | Notes about you (Hub → About me) |
+| *"Murmur, remind me in 10 minutes to call mom"* / *"напомни в 7 вечера позвонить Данияру"* / *"set a timer for 5 minutes"* | A card at that time (stays until **Done**, no sound). *"what reminders do I have"*, *"cancel the last reminder"* |
 
 It uses your own `qwen3.5:9b` from Ollama, hard-linked into Murmur's private model folder (no download, no extra disk),
 loaded only when you ask and unloaded 30 s later. Change it with `ask_model` in `data/config.json`.

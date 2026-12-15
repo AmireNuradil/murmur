@@ -67,7 +67,9 @@ class Controller:
         from .memory import ScreenMemory
         self.memory = ScreenMemory(cfg)
         from .ask import Asker
-        self.asker = Asker(cfg, self.llm, self.memory)
+        from .reminders import Reminders
+        self.reminders = Reminders(on_due=self._reminder_due)
+        self.asker = Asker(cfg, self.llm, self.memory, self.reminders)
         self.hub = Hub(self)
         self.mouse = MouseButtons(self.hotkeys.mouse_events)
         self.jobs = queue.Queue()
@@ -115,6 +117,7 @@ class Controller:
         threading.Thread(target=self._worker, daemon=True, name="worker").start()
         threading.Thread(target=self._janitor, daemon=True, name="janitor").start()
         self.memory.start()
+        self.reminders.start()
         self.hotkeys.start()
         self._configure_mouse()
         self.mouse.start()
@@ -536,9 +539,15 @@ class Controller:
         self.tray = pystray.Icon("Murmur", make_icon(64), "Murmur — voice dictation", menu)
         self.tray.run_detached()
 
+    def _reminder_due(self, text):
+        log.info("Reminder due")
+        self.ui(self.popup.show, text, "reminder")
+        self.ui(self.overlay.flash, "⏰ " + text.split("\n")[0][:60], 6)
+
     def quit(self):
         try:
             self.memory.stop()
+            self.reminders.stop()
             try:
                 from . import ocr
                 if ocr._shared:

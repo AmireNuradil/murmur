@@ -70,7 +70,10 @@ class Popup:
         outer.pack(fill="both", expand=True)
         head = tk.Frame(outer, bg=BG)
         head.pack(fill="x")
+        if reason == "reminder" and not action:     # stays until you press Done
+            action = ("Done", lambda: None)
         title = {"not_typed": "Couldn't find a text box – it's on your clipboard too",
+                 "reminder": "⏰ Reminder · " + time.strftime("%H:%M"),
                  "answer": ("Murmur · " + question[:60] + ("…" if len(question) > 60 else "")) if question else "Murmur"
                  }.get(reason, "Last dictation")
         tk.Label(head, text=title, bg=BG, fg=DIM, font=self._font(9)).pack(side="left")
@@ -83,7 +86,7 @@ class Popup:
         chars = 52
         lines = sum(max(1, -(-len(p) // chars)) for p in self.text.split("\n"))
         body = tk.Text(outer, bg=BG, fg=FG, font=self._font(11), wrap="word", bd=0, highlightthickness=0,
-                       width=chars, height=min(14 if reason == "answer" else 8, lines), padx=0, pady=self._px(6), cursor="xterm",
+                       width=chars, height=min(14 if reason in ("answer", "reminder") else 8, lines), padx=0, pady=self._px(6), cursor="xterm",
                        selectbackground="#3a3a40", insertwidth=0)
         body.insert("1.0", self.text)
         body.config(state="disabled")
@@ -101,7 +104,10 @@ class Popup:
                     done = fn()
                 except Exception as e:
                     done = f"Failed: {e}"
-                self.show(done, "answer", question)
+                if done:
+                    self.show(done, "answer", question)
+                else:
+                    self.hide()
             self._button(row, label, run, primary=True).pack(side="right")
         else:
             self._button(row, "Insert", self._insert, primary=True).pack(side="right")
@@ -140,7 +146,7 @@ class Popup:
         self._place(w)
         w.deiconify()
         self.win = w
-        self._hide_at = time.time() + {"not_typed": 120, "answer": 90}.get(reason, 20)
+        self._hide_at = time.time() + {"not_typed": 120, "answer": 90, "reminder": 7 * 86400}.get(reason, 20)
         self._watch()
 
     def _style_native(self, w):
