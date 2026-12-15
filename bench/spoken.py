@@ -27,6 +27,12 @@ CASES = [
     ("en", "Murmur, google how to center a div.", "SEARCH"),
     ("en", "Murmur, remind me in ten minutes to call mom.", "REMIND 10m"),
     ("en", "Murmur, set a timer for five minutes.", "REMIND 5m"),
+    ("en", "Murmur, when I say study mode, open Notion and YouTube and set a timer for twenty five minutes.", "TEACH 3"),
+    ("en", "Murmur, pause the music.", "MEDIA play_pause"),
+    ("en", "Murmur, next song.", "MEDIA next"),
+    ("en", "Murmur, set the volume to thirty percent.", "MEDIA set_volume"),
+    ("en", "Murmur, find my physics homework.", "FIND"),
+    ("en", "Murmur, open YouTube and Telegram.", "SEVERAL 2"),
     ("en", "Murmur is a great app and I use it every day.", "TYPE"),
     ("en", "The murmur of the river was really loud last night.", "TYPE"),
     ("en", "So I think we should move the meeting to Friday because the client can't make it on Thursday.", "TYPE"),
@@ -38,6 +44,10 @@ CASES = [
     ("ru", "Мурмур, загугли погоду в Алматы.", "SEARCH"),
     ("ru", "Мурмур, напомни через двадцать минут выключить духовку.", "REMIND 20m"),
     ("ru", "Мурмур, напомни в семь вечера позвонить Данияру.", "REMIND 19:00"),
+    ("ru", "Мурмур, когда я скажу игровой режим, открой Steam и Discord.", "TEACH 2"),
+    ("ru", "Мурмур, сделай громче.", "MEDIA volume_up"),
+    ("ru", "Мурмур, следующая песня.", "MEDIA next"),
+    ("ru", "Мурмур, найди презентацию по истории.", "FIND"),
     ("ru", "Я думаю, что нам нужно перенести встречу на пятницу.", "TYPE"),
 ]
 
@@ -59,6 +69,20 @@ def intent(q):
     import datetime
     from murmur import reminders
     from murmur.ask import FORGET, OPEN, REMEMBER, SEARCH, WRITE
+    from murmur import actions, skills
+    t = skills.parse_teach(q)
+    if t:
+        steps = skills.plan_steps(t[1])
+        return f"TEACH {len([x for x in steps if x['kind'] != 'unknown'])}"
+    mc = actions.media_command(q)
+    if mc:
+        return "MEDIA " + mc[0]
+    if actions.FIND.match(q.strip().rstrip(".!?")):
+        return "FIND"
+    if __import__("re").search(r"(?i)\b(?:and|и)\b", q):
+        st = skills.plan_steps(q.strip().rstrip(".!?"))
+        if len(st) >= 2 and all(x["kind"] != "unknown" for x in st):
+            return f"SEVERAL {len(st)}"
     got = reminders.parse(q)
     if got:
         mins = round((got[0] - datetime.datetime.now()).total_seconds() / 60)

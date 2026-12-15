@@ -73,6 +73,18 @@ Measured: ~50-120 ms and ~0.25 s CPU per read (0.035% CPU on average at one read
 RAM, stopped after 3 idle minutes; full-screen windows (games, video) are skipped. Apps that answer
 accessibility slowly (WhatsApp: 2.4 s) are read by OCR instead, or only every 3 minutes when OCR is off.
 
+### Full edition, second switch: the agent
+**Status: done (2026-12-15), off by default (Hub > Settings > Agent).** Requests the fixed commands don't cover go to
+the local model (qwen3.5:9b, tool calling) with 13 safe tools: search_memory, read_screen, open, web_search,
+set_timer, list_reminders, media, find_files, open_file (only files its own search found), list_skills, run_skill,
+system_status, write_text (shown on the card, inserted only on click). No delete / send / type tools.
+Live test: 6/6 requests right (EN + RU, mixed question + action), 0.2-6 s. If the model does the action and forgets
+the question, it gets one more turn for the answer. Russian names find English text (Айгерим -> aigerim).
+
+Also done for everyone (no model): skills taught by voice ("when I say X, …" -> card -> Save), several known steps
+in one sentence, media and volume keys, finding files by name, Microsoft Store apps, website fallback for apps
+that aren't installed. Idle CPU 3.5% -> 0.8% of one core.
+
 ### Phase 3b - Ask mode actions
 **Status: done (2026-12-15).**
 - "Murmur, open YouTube / Telegram / my downloads / that Kubernetes page from this morning": sites, Start-menu
@@ -85,6 +97,7 @@ accessibility slowly (WhatsApp: 2.4 s) are read by OCR instead, or only every 3 
 
 ### Phase 4 - Learning (Hermes-style)
 **Status: done (2026-12-14), explicit only: "Murmur, remember that ..." / "Murmur, forget ...", Hub > About me. A guessed note is only deleted after you click Forget.**
+- Skills: done as voice-taught shortcuts (you say the steps, you press Save). Nothing self-installs.
 - After a session the agent proposes what to remember ("you call Counter-Strike 2 'CS2'", "you want short answers");
   you approve before it is saved. Same for new skills. Nothing self-installs from the internet.
 

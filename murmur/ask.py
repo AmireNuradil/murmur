@@ -64,6 +64,16 @@ def _stem(w):
     return w
 
 
+_TR = dict(zip("абвгдеёзийклмнопрстуфыэ", "abvgdeeziiklmnoprstufye"))
+_TR.update({"ж": "zh", "х": "kh", "ц": "ts", "ч": "ch", "ш": "sh", "щ": "shch", "ъ": "", "ь": "", "ю": "yu", "я": "ya"})
+
+
+def translit(word):
+    """Russian spelling of a name -> Latin ('Айгерим' -> 'aigerim', 'Данияр' -> 'daniyar'), for searching
+    text that was written in English. Prefix of the result is enough: the search matches prefixes."""
+    return "".join(_TR.get(c, c) for c in word.lower())
+
+
 def keywords(question):
     words = re.findall(r"[\w.+#-]+", question)
     out = []
@@ -72,7 +82,9 @@ def keywords(question):
         if len(k) < 2 or k in STOP or k.isdigit() and len(k) < 3:
             continue
         out.append(_stem(k))
-    return list(dict.fromkeys(out))[:10]
+        if w[:1].isupper() and re.search(r"[а-яё]", k) and len(k) >= 3:
+            out.append(translit(k)[:max(3, len(translit(k)) - 1)])       # a name: also its Latin spelling
+    return list(dict.fromkeys(out))[:12]
 
 
 def time_window(question, now=None):
@@ -289,6 +301,9 @@ class Asker:
             done = step(question, ru)
             if done:
                 return done
+        done = self._several(question, ru)
+        if done:
+            return done
         m = OPEN.match(question)
         if m:
             done = self.open(m.group(2).strip(" .!?"), ru)
@@ -323,7 +338,21 @@ class Asker:
                 return ("Забыл: " if ru else "Forgot: ") + note
             return {"text": ("Забыть эту заметку?\n" if ru else "Forget this note?\n") + guess,
                     "action": ("Забыть" if ru else "Forget", confirm)}
+        if self.cfg.get("agent_tools", False):          # Full: let the model chain the safe tools
+            from .agent import Agent
+            return Agent(self).run(question, window, whole_window)
         return self.ask(question, window)
+
+    def _several(self, q, ru):
+        """'open YouTube and Telegram and set a timer for 10 minutes': several known steps, no model needed."""
+        from . import skills as S
+        if not re.search(r"(?i)\b(?:and|then|и|затем|потом)\b|,", q):
+            return None
+        steps = S.plan_steps(q.strip().rstrip(".!?"))
+        if len(steps) < 2 or any(s["kind"] == "unknown" for s in steps):
+            return None
+        done = self.skills.run({"name": "", "steps": steps})
+        return {"text": ", ".join(S.describe(s, ru) for s in done), "flash": True}
 
     def _skill(self, q, ru):
         """Teach ('when I say X, open Y and Z'), list, delete or run one of your skills."""

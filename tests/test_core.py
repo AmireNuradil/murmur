@@ -354,6 +354,63 @@ class SkillsAndActions(TempDir):
         self.assertIsNone(a._find_files("where is Aigerim going", False))
 
 
+class AgentLoop(SkillsAndActions):
+    """The tool loop with a scripted stand-in for the model (no Ollama needed)."""
+    def agent(self, script):
+        from murmur.agent import Agent
+        from murmur.ask import Asker
+        cfg = offline_config()
+        asker = Asker(cfg, None, None, None)
+        asker.ready = lambda: True
+        ag = Agent(asker)
+        replies = iter(script)
+        self.sent = []
+
+        def fake_call(messages):
+            self.sent.append([dict(m) for m in messages])
+            return next(replies)
+        ag._call = fake_call
+        return ag
+
+    @staticmethod
+    def call(name, **args):
+        return {"role": "assistant", "content": "", "tool_calls": [{"function": {"name": name, "arguments": args}}]}
+
+    def test_files_only_from_search(self):
+        os.makedirs(os.path.join(self.tmp, "school"))
+        path = os.path.join(self.tmp, "school", "Physics homework.docx")
+        open(path, "w").close()
+        self.A.FILE_ROOTS[:] = [self.tmp]
+        ag = self.agent([self.call("open_file", path=r"C:\Windows\System32\cmd.exe"),
+                         self.call("find_files", words="physics homework"),
+                         self.call("open_file", path=path),
+                         {"role": "assistant", "content": "Opened your homework."}])
+        out = ag.run("open my physics homework")
+        self.assertEqual(self.opened, [path])                         # cmd.exe was refused
+        tool_msgs = [m["content"] for m in self.sent[-1] if m["role"] == "tool"]
+        self.assertIn("Only files returned by find_files", tool_msgs[0])
+        self.assertEqual(out, {"text": "Opened your homework.", "flash": True})
+
+    def test_draft_goes_to_card(self):
+        ag = self.agent([self.call("write_text", text="I'll send it tonight."),
+                         {"role": "assistant", "content": "Done."}])
+        self.assertEqual(ag.run("reply that I'll send it tonight"), {"text": "I'll send it tonight.", "draft": True})
+
+    def test_forgotten_question_gets_answered(self):
+        ag = self.agent([self.call("media", action="next"),
+                         {"role": "assistant", "content": "Включил следующую песню."},
+                         {"role": "assistant", "content": "Айгерим спросила про олимпиаду."}])
+        out = ag.run("что спросила Айгерим? и включи следующую песню")
+        self.assertEqual(self.media, [("next", None)])
+        self.assertTrue(isinstance(out, str) and out.startswith("Айгерим спросила") and "песню" in out)
+
+    def test_unknown_tool_and_bad_args(self):
+        ag = self.agent([self.call("delete_everything"), self.call("media", action="explode"),
+                         {"role": "assistant", "content": "Sorry."}])
+        self.assertEqual(ag.run("do something weird"), "Sorry.")
+        self.assertEqual(self.media, [])
+
+
 class History(TempDir):
     def test_audio_saved_and_removed_with_entry(self):
         import numpy as np

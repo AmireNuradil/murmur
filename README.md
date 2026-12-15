@@ -60,7 +60,17 @@ A sentence that merely starts with the word ("Murmur is great") is still typed.
 | *"Murmur, reply that I'll be 10 minutes late"* | Writes the reply from the chat on screen; press **Insert** to put it in |
 | *"Murmur, write an email to Mr. Smith asking for two more days"* / *"translate this to English"* | Writes the draft |
 | *"Murmur, remember that I call Counter-Strike 2 just CS2"* / *"Murmur, forget …"* | Notes about you (Hub → About me) |
+| *"Murmur, pause the music"* / *"next song"* / *"volume 30"* / *"сделай громче"* | Media and volume keys (Spotify, YouTube, any player) |
+| *"Murmur, find my physics homework"* / *"найди презентацию по истории"* | Files by name in your Desktop/Documents/Downloads/OneDrive → **Open** / **Show in folder** |
+| *"Murmur, open YouTube and Telegram and set a timer for 10 minutes"* | Several steps at once |
+| *"Murmur, when I say study mode, open Notion and YouTube and set a timer for 25 minutes"* | Teaches a **skill**: the card lists the steps, **Save** keeps it. Then *"Murmur, study mode"* runs it (Hub → Skills) |
 | *"Murmur, remind me in 10 minutes to call mom"* / *"напомни в 7 вечера позвонить Данияру"* / *"set a timer for 5 minutes"* | A card at that time (stays until **Done**, no sound). *"what reminders do I have"*, *"cancel the last reminder"* |
+
+**Agent (Full, off by default: Hub → Settings).** Requests Murmur doesn't know go to your model with Murmur's safe tools,
+chained as needed: *"open my physics homework and set a timer for 40 minutes"*, *"what did Aigerim ask me? and next song"*,
+*"how much battery do I have, and pause the music"*. It can open, search, set timers, control music, find files by
+name, read the screen and screen memory, and run your skills. It can't delete, send or type anything by itself:
+text it writes waits on the card for **Insert**, and it can only open files its own search found. 1-6 s per request.
 
 It uses your own `qwen3.5:9b` from Ollama, hard-linked into Murmur's private model folder (no download, no extra disk),
 loaded only when you ask and unloaded 30 s later. Change it with `ask_model` in `data/config.json`.
@@ -84,6 +94,7 @@ Murmur also uses the text of the window you dictate into to spell names and term
 - **Styles**: tone per app. Casual in Discord/Telegram/WhatsApp, formal in Outlook/Gmail, code-aware in VS Code/Cursor/terminal. *verbatim* = no AI rewriting
 - **Memory**: turn screen memory on/off, search it, pause, delete everything
 - **About me**: the notes Ask mode follows
+- **Skills**: your voice shortcuts (run, delete)
 - **Settings**: hotkeys, microphone, models, start with Windows, etc.
 
 ## How it works
@@ -119,6 +130,7 @@ Rebuild everything: `train/make_data.py` → `train/run_v4.py <murmur folder>` (
 - `data/audio/`: recordings for History review (7 days)
 - `data/memory/`: screen memory (encrypted for your Windows account)
 - `data/agent/USER.md`: About me notes
+- `data/agent/skills.json`, `data/agent/reminders.json`: your skills and reminders
 - `data/models/`: Whisper model
 - `data/ollama-models/`: Murmur's own AI models
 - `data/murmur.log`: log for troubleshooting

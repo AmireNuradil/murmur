@@ -100,7 +100,8 @@ class Hub:
         ask = ("“Murmur, what was that link I saw this morning?”   → answer from your screen memory\n"
                "“Murmur, open YouTube / Telegram / that page from this morning”\n"
                "“Murmur, google …”   ·   “Murmur, reply that I'll be late”  → draft, press Insert\n"
-               "“Murmur, remind me in 10 minutes to …”  ·  “Murmur, set a timer for 5 minutes”\n"
+               "“Murmur, remind me in 10 minutes to …”  ·  “Murmur, pause the music / next song / volume 30”\n"
+               "“Murmur, find my physics homework”  ·  “Murmur, when I say study mode, open …”  → a skill\n"
                "“Murmur, remember that …” / “Murmur, forget …”   (also in Russian: “Мурмур, …”)")
         ttk.Label(f, text="Ask Murmur (start a dictation with “Murmur, …”)", style="H.TLabel").pack(anchor="w", pady=(12, 4))
         ttk.Label(f, text=ask, justify="left", font=("Segoe UI", 10)).pack(anchor="w")
@@ -648,6 +649,8 @@ class Hub:
         check("show_idle_pill", "Show a tiny idle marker when not recording (click it: last dictation · right-click: move it)")
         check("popup_when_no_textbox", "If no text box is selected, show the text with Copy / Insert instead")
         check("ask_mode", "Ask mode: start with “Murmur, …” to ask, open apps/sites/pages, search, or write a reply instead of typing")
+        check("agent_tools", "Agent (Full): for requests Murmur doesn't know, your local model chains its safe tools "
+                             "(open, search, timers, music, files, screen memory). Never deletes, sends or types by itself")
         check("context_from_window", "Use the text of the window you dictate into to spell names and terms right (nothing is stored or sent)")
         entry("mic_keep_warm_seconds", "Keep the mic ready after talking", width=8,
               hint="seconds · the next press starts instantly · -1 = always ready, 0 = off")

@@ -106,7 +106,8 @@ DEFAULTS = {
     "keep_audio": True,                # keep recordings for History > review (local only)
     "audio_keep_days": 7,              # ...for this many days
     "audio_max_mb": 500,               # ...and at most this much disk
-    "read_hidden_text": False,         # Full: OCR apps that hide their text (screenshot deleted at once, text kept)
+    "read_hidden_text": False,
+    "agent_tools": False,          # Full: requests Murmur doesn't know go to your model with Murmur's safe tools         # Full: OCR apps that hide their text (screenshot deleted at once, text kept)
     "screen_memory": False,            # remember the text you saw (local, encrypted, opt-in) — Hub > Memory
     "memory_days": 14,                 # delete remembered text after this many days
     "memory_active_seconds": 45,       # re-read the window you stay in at most this often
