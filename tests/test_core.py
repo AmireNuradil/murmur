@@ -1,0 +1,251 @@
+"""Murmur's regression tests. Run:  .venv\\Scripts\\python.exe -m unittest discover -s tests -v
+
+Fast and offline (no microphone, no GPU, nothing opened on screen, nothing written to data/), except
+`EditorLive`, which uses Murmur's private model server when it is running and is skipped otherwise.
+"""
+import datetime
+import importlib
+import os
+import pkgutil
+import shutil
+import sys
+import tempfile
+import time
+import unittest
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, ROOT)
+
+import murmur  # noqa: E402
+from murmur.config import Config  # noqa: E402
+
+
+def offline_config(**over):
+    c = Config()
+    c.data.update(llm_enabled=False, screen_memory=False, keep_history=True)
+    c.data.update(over)
+    c.update = lambda **kw: c.data.update(kw)          # never write data/config.json from tests
+    return c
+
+
+class TempDir(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp(prefix="murmur-test-")
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+
+class Imports(unittest.TestCase):
+    def test_every_module_imports(self):
+        for m in pkgutil.iter_modules(murmur.__path__):
+            if m.name == "__main__":                       # that one starts Murmur
+                continue
+            with self.subTest(module=m.name):
+                importlib.import_module("murmur." + m.name)
+
+
+class Cleanup(unittest.TestCase):
+    def setUp(self):
+        from murmur.cleanup import Cleaner, LLM
+        self.cfg = offline_config(dictation_mode="everyday")
+        self.cl = Cleaner(self.cfg, LLM(self.cfg))
+
+    def test_dictation_after_dictation_with_window_context(self):
+        """The 2026-12-14 bug: hotwords() crashed after a dictation that had window context."""
+        ctx = {"app": "claude.exe", "title": "", "context": {"value": "Fix saveSettings in user_config.json"}}
+        self.cl.hotwords()
+        out1, _ = self.cl.process("um so the save settings function is broken", ctx)
+        hw = self.cl.hotwords()
+        out2, _ = self.cl.process("and then we test it again", ctx)
+        self.assertTrue(out1 and out2)
+        self.assertIn("Murmur", hw or "")
+
+    def test_fillers_removed_offline(self):
+        out, info = self.cl.process("um so I think uh we should meet at five", {"app": "x.exe", "title": ""})
+        self.assertNotIn("um ", out.lower() + " ")
+        self.assertIn("meet", out)
+
+    def test_no_trailing_space_default(self):
+        self.assertFalse(Config.__module__ and __import__("murmur.config", fromlist=["DEFAULTS"]).DEFAULTS
+                         .get("add_trailing_space"))
+
+    def test_kept_share(self):
+        from murmur.cleanup import kept_share
+        said = "please make the indicator smaller and move it to the top right corner of the screen"
+        self.assertGreaterEqual(kept_share("Make the indicator smaller and move it to the top-right corner of the screen.", said), 0.67)
+        self.assertLess(kept_share("Decide whether to use Linux.", said), 0.5)
+
+    def test_context_terms_and_sound_alike(self):
+        from murmur.cleanup import context_terms, relevant_terms
+        terms = context_terms({"value": "Bug in saveSettings(): KeyError from user_config.json when Kubernetes restarts"})
+        for t in ("saveSettings", "KeyError", "user_config.json", "Kubernetes"):
+            self.assertIn(t, terms)
+        self.assertIn("Kubernetes", relevant_terms(terms, "when cuba netties restarts the pod"))
+        self.assertEqual(relevant_terms(terms, "we went to the market and bought some bread"), [])
+
+
+class WakeWord(unittest.TestCase):
+    def test_asks(self):
+        from murmur.ask import Asker
+        for t in ["Murmur, what was the link I saw?", "Hey Murmur what time is it", "Мурмур, во сколько контрольная?",
+                  "Murmur what was I doing", "Murmur open YouTube", "Мурмур открой телеграм", "Murmur. Summarize this page",
+                  "Murmur, reply that I'll be late", "murmur, google weather"]:
+            with self.subTest(t=t):
+                self.assertTrue(Asker.wake(t))
+
+    def test_normal_sentences_are_typed(self):
+        from murmur.ask import Asker
+        for t in ["Murmur is a great app", "I was murmuring something", "Murmur team is great", "Мурмур работает отлично",
+                  "okay murmur.", "The murmur of the river was loud"]:
+            with self.subTest(t=t):
+                self.assertIsNone(Asker.wake(t))
+
+
+class AskParsing(unittest.TestCase):
+    def test_keywords_skip_question_and_time_words(self):
+        from murmur.ask import keywords
+        self.assertEqual(keywords("what was that Kubernetes page I saw this morning?"), ["kubernete"])
+        self.assertIn("контрольн", keywords("когда контрольная по физике"))
+
+    def test_time_windows(self):
+        from murmur.ask import time_window
+        now = datetime.datetime(2026, 12, 15, 15, 0)
+        s, u, label = time_window("what did I see this morning", now)
+        self.assertEqual((datetime.datetime.fromtimestamp(s).hour, datetime.datetime.fromtimestamp(u).hour), (5, 12))
+        s, u, label = time_window("что я смотрел вчера вечером", now)
+        self.assertEqual(label, "yesterday evening")
+        self.assertEqual(time_window("what is the capital of France", now), (0.0, None, ""))
+
+    def test_intents(self):
+        from murmur.ask import OPEN, SEARCH, WRITE
+        self.assertEqual(OPEN.match("open YouTube").group(2), "YouTube")
+        self.assertEqual(OPEN.match("открой телеграм").group(2), "телеграм")
+        self.assertEqual(SEARCH.match("google how to center a div").group(1), "how to center a div")
+        self.assertTrue(WRITE.match("reply that I'll be late"))
+        self.assertTrue(WRITE.match("ответь что я не смогу"))
+        self.assertFalse(WRITE.match("what did she write"))
+
+
+class Notes(TempDir):
+    def setUp(self):
+        super().setUp()
+        from murmur import ask
+        self.ask = ask
+        self.old = ask.NOTES_PATH
+        ask.NOTES_PATH = os.path.join(self.tmp, "USER.md")
+
+    def tearDown(self):
+        self.ask.NOTES_PATH = self.old
+        super().tearDown()
+
+    def test_remember_and_forget(self):
+        a = self.ask
+        a.remember("I call Counter-Strike 2 just CS2")
+        a.remember("I prefer short answers without emojis")
+        self.assertEqual(len(a.read_notes()), 2)
+        self.assertEqual(a.forget("the emoji one"), "I prefer short answers without emojis.")
+        self.assertEqual(a.forget("my cat"), "")                   # unclear -> nothing deleted
+        self.assertEqual(a.read_notes(), ["I call Counter-Strike 2 just CS2."])
+
+    def test_unclear_forget_needs_a_click(self):
+        a = self.ask
+        a.write_notes(["Моя контрольная по физике каждую пятницу.", "My sister's name is Aigerim."])
+        asker = a.Asker(offline_config(), None, None)
+        asker._guess_note = lambda what: "My sister's name is Aigerim."
+        r = asker.handle("забудь про сестру")
+        self.assertIsInstance(r, dict)                              # a card with a Forget button
+        self.assertEqual(len(a.read_notes()), 2)                    # nothing deleted yet
+        r["action"][1]()
+        self.assertEqual(a.read_notes(), ["Моя контрольная по физике каждую пятницу."])
+
+
+class ScreenMemory(TempDir):
+    def setUp(self):
+        super().setUp()
+        from murmur import memory
+        self.memory = memory
+        self.m = memory.ScreenMemory(offline_config(screen_memory=True))
+        self.m.dir, self.m.path = self.tmp, os.path.join(self.tmp, "memory.db")
+
+    def tearDown(self):
+        if self.m._db:
+            self.m._db.close()
+        super().tearDown()
+
+    def test_store_search_links_prune(self):
+        m = self.m
+        m._store("chrome.exe", "Kubernetes probes - Google Chrome", "URL: https://kubernetes.io/docs/x\nliveness probes restart pods")
+        m._store("telegram.exe", "Класс 10Б", "Завтра контрольная по физике в 9:00")
+        self.assertEqual(len(m.search("kube probe")), 1)
+        self.assertEqual(len(m.search("физике")), 1)
+        self.assertEqual(m.find_links(["kubernet"])[0]["url"], "https://kubernetes.io/docs/x")
+        self.assertEqual(m.find_links(["физик"]), [])               # no URL line -> not a link
+        m.cfg.data["memory_days"] = 0.00001
+        time.sleep(1.1)
+        m.prune()
+        self.assertEqual(m.stats()["entries"], 0)
+
+    def test_private_windows_skipped(self):
+        ex = self.m._excluded
+        self.assertTrue(ex("chrome.exe", "New Incognito Tab - Google Chrome"))
+        self.assertTrue(ex("msedge.exe", "InPrivate - Microsoft Edge"))
+        self.assertTrue(ex("bitwarden.exe", "Vault"))
+        self.assertTrue(ex("chrome.exe", "Вход в Сбербанк Онлайн"))
+        self.assertFalse(ex("chrome.exe", "YouTube - Google Chrome"))
+
+
+class Actions(unittest.TestCase):
+    def test_sites(self):
+        from murmur.actions import find_site
+        self.assertEqual(find_site("YouTube"), "https://www.youtube.com")
+        self.assertEqual(find_site("ютуб"), "https://www.youtube.com")
+        self.assertEqual(find_site("github dot com"), "https://github.com")
+        self.assertIsNone(find_site("my homework folder"))
+
+    def test_apps(self):
+        from murmur.actions import find_app
+        self.assertEqual(find_app("calculator"), "calc.exe")
+        self.assertEqual(find_app("калькулятор"), "calc.exe")
+        self.assertTrue(find_app("downloads").endswith("Downloads"))
+        self.assertIsNone(find_app("zzqx unknown app"))
+
+
+class History(TempDir):
+    def test_audio_saved_and_removed_with_entry(self):
+        import numpy as np
+        import murmur.history as H
+        old = H.HISTORY_PATH, H.AUDIO_DIR
+        H.HISTORY_PATH, H.AUDIO_DIR = os.path.join(self.tmp, "history.jsonl"), os.path.join(self.tmp, "audio")
+        try:
+            h = H.History(offline_config())
+            name = H.save_audio(np.zeros(16000), time.time())
+            self.assertTrue(H.audio_path(name))
+            h.add(raw="a", text="A", audio=name)
+            h.add(raw="b", text="B")
+            h.rewrite(h.all()[1:])
+            self.assertFalse(H.audio_path(name))
+            name2 = H.save_audio(np.zeros(16000), time.time())
+            H.prune_audio(days=7, max_mb=0)                     # over the size cap -> oldest go
+            self.assertFalse(H.audio_path(name2))
+        finally:
+            H.HISTORY_PATH, H.AUDIO_DIR = old
+
+
+class EditorLive(unittest.TestCase):
+    """Uses the real editor when Murmur's private server is up; skipped otherwise."""
+
+    def test_editor_keeps_meaning(self):
+        from murmur.cleanup import Cleaner, LLM, kept_share
+        cfg = offline_config(llm_enabled=True, dictation_mode="everyday")
+        llm = LLM(cfg)
+        if not llm.available(quick=True):
+            self.skipTest("Murmur's model server is not running")
+        said = "um so I think we should uh move the meeting to friday because the client cant make it on thursday"
+        out, info = Cleaner(cfg, llm).process(said, {"app": "x.exe", "title": ""})
+        self.assertGreaterEqual(kept_share(out, said), 0.67, out)
+        self.assertIn("Friday", out)
+
+
+if __name__ == "__main__":
+    unittest.main()

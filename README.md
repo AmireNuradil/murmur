@@ -94,5 +94,13 @@ Rebuild everything: `train/make_data.py` → `train/run_v4.py <murmur folder>` (
 - If an app refuses pasted text, set *Insert text by* to `type`.
 - Any other Ollama model works too: `$env:OLLAMA_HOST="127.0.0.1:11435"; ollama pull qwen2.5:7b`, then set it in Settings.
 
+## Tests
+
+```
+.venv\Scripts\python.exe -m unittest discover -s tests -v
+```
+Offline and fast (no microphone, nothing opened, nothing written to `data/`); the live editor check runs
+only when Murmur's model server is up.
+
 ## License
 Code: MIT (`LICENSE`). The editor models are fine-tuned from Qwen2.5-1.5B/0.5B-Instruct (Apache 2.0, © Alibaba Cloud) and keep that license.

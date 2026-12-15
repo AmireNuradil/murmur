@@ -180,7 +180,8 @@ Rules:
 
 def read_notes():
     try:
-        lines = open(NOTES_PATH, encoding="utf-8").read().splitlines()
+        with open(NOTES_PATH, encoding="utf-8") as f:
+            lines = f.read().splitlines()
     except OSError:
         return []
     return [l[2:].strip() for l in lines if l.startswith("- ") and l[2:].strip()]
@@ -237,7 +238,8 @@ def link_user_model(name, private_dir):
         return True
     if not os.path.exists(src_man):
         return False
-    man = json.load(open(src_man, encoding="utf-8"))
+    with open(src_man, encoding="utf-8") as f:
+        man = json.load(f)
     os.makedirs(os.path.join(private_dir, "blobs"), exist_ok=True)
     for layer in man.get("layers", []) + [man.get("config", {})]:
         d = layer.get("digest", "").replace(":", "-")
