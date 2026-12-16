@@ -44,17 +44,20 @@ async function refreshState() {
   l.title = S.paused ? "Resume the hotkeys and mouse buttons" : "Pause the hotkeys and mouse buttons";
   const n = (S.added || []).length;
   $("#editionLbl").textContent = n ? `${n} module${n > 1 ? "s" : ""} added` : "Empty: add modules";
-  const need = { history: "dictation", memory: "screen_text", agent: "ask" };
+  const need = { history: "dictation", words: "dictation", timeline: "screen_text", agent: "ask" };
   document.querySelectorAll("#nav button").forEach(b => { const id = need[b.dataset.page]; b.parentElement.hidden = !!id && !(S.added || []).includes(id); });
   $("#listenBtn").hidden = !(S.added || []).includes("dictation");
   $("#modeBtn").hidden = !(S.added || []).includes("dictation");
   if ((S.installing || []).length) watchInstalls();
 }
 function go(p) {
+  let at = null;
+  if (String(p).startsWith("timeline:")) { at = Number(p.split(":")[1]); p = "timeline"; }
+  if (p === "memory") p = "timeline";
   page = p;
   document.querySelectorAll("#nav button").forEach(b => b.setAttribute("aria-current", b.dataset.page === p ? "page" : "false"));
   const main = $("#main"); main.innerHTML = ""; main.scrollTop = 0;
-  ({ home, modules, history, memory, agent, settings }[p] || home)(main).catch(e => { if (e.message !== "offline") main.innerHTML = `<p class="empty">Couldn't load this page: ${esc(e.message)}</p>`; });
+  ({ home, modules, timeline, history, words, agent, settings }[p] || home)(main, at).catch(e => { if (e.message !== "offline") main.innerHTML = `<p class="empty">Couldn't load this page: ${esc(e.message)}</p>`; });
 }
 
 /* ------------------------------------------------------------------ home */
@@ -82,6 +85,7 @@ async function home(main) {
         ${has("skills") ? `<p><q>Murmur, when I say study mode, open Notion</q> teaches a skill.</p>` : ""}`],
   ];
   main.innerHTML = `<div class="page">
+    ${askBar()}
     <div class="hello"><h1>${greet}.</h1>
       <p class="mute">${!has("dictation") ? "Dictation isn't added, so the hotkeys and mouse buttons do nothing." :
         S.paused ? "Murmur is paused. Press Listening in the corner to turn it back on." :
@@ -100,6 +104,7 @@ async function home(main) {
       : `<section class="absent" style="--c:${PILLAR_COLOR[p]}"><h3>${title}</h3><p>Not in your Murmur.</p>
           <p><button class="ghost" data-goto="modules">Add ${p === "voice" ? "Voice" : p === "memory" ? "Memory" : "Agent"}</button></p></section>`).join("")}</div></div>`;
   main.querySelectorAll("[data-goto]").forEach(b => b.onclick = () => go(b.dataset.goto));
+  wireAsk();
 }
 
 /* ------------------------------------------------------------------ modules */
@@ -258,43 +263,6 @@ async function history(main, q = "") {
   }
 }
 
-/* ------------------------------------------------------------------ memory */
-async function memory(main) {
-  const M = await api("memory");
-  const st = M.stats, paused = M.paused_until * 1000 > Date.now();
-  main.innerHTML = `<div class="page"><header><h1>Memory</h1>
-      <p class="mute">${M.on ? `${st.entries.toLocaleString()} moments of text${st.frames ? ` and ${st.frames.toLocaleString()} screenshots` : ""}, ${st.mb} MB on this PC.` :
-        "Screen memory is off. Turn it on in Modules to search what you saw."}${paused ? " Paused for now." : ""}</p></header>
-    <div class="row" style="margin-bottom:18px">
-      <button class="primary" id="tl">Open the Timeline</button>
-      <button class="ghost" id="pause">${paused ? "Resume" : "Pause for 1 hour"}</button>
-      <button class="ghost danger" id="forget">Delete everything</button></div>
-    <input type="search" id="mq" placeholder="Search everything you saw and heard (names, words, links)">
-    <div class="hits" id="hits"></div></div>`;
-  $("#tl").onclick = () => api("timeline", {});
-  $("#pause").onclick = async () => { await api("memory/pause", { minutes: paused ? 0 : 60 }); toast(paused ? "Memory resumed" : "Paused for 1 hour"); go("memory"); };
-  $("#forget").onclick = async () => {
-    if (!await confirmBox("Delete all memory?", "All remembered text and screenshots are deleted from this PC. This can't be undone.", "Delete everything")) return;
-    await api("memory/forget", { confirm: true }); toast("Memory deleted"); go("memory");
-  };
-  const box = $("#hits");
-  $("#mq").addEventListener("keydown", async ev => {
-    if (ev.key !== "Enter") return;
-    const q = ev.target.value.trim(); if (!q) return;
-    const r = await api("memory/search?q=" + encodeURIComponent(q));
-    const seen = []; const hits = r.hits.filter(h => { const k = h.app + h.title + Math.round(h.ts / 300); if (seen.includes(k)) return false; seen.push(k); return true; });
-    box.innerHTML = hits.length ? "" : `<p class="empty">Nothing found for “${esc(q)}”.</p>`;
-    hits.slice(0, 50).forEach(h => {
-      const b = document.createElement("button"); b.className = "hit"; b.style.textAlign = "left";
-      const snip = esc(h.snippet).replace(/\[/g, "<mark>").replace(/\]/g, "</mark>");
-      b.innerHTML = `<small>${when(h.ts)}, ${esc(appName(h.app))}${h.title && h.title.toLowerCase() !== appName(h.app).toLowerCase() ? ", " + esc(h.title) : ""}</small><span>${snip}</span>`;
-      b.title = "Open this moment in the Timeline"; b.onclick = () => api("timeline", { at: h.ts });
-      box.appendChild(b);
-    });
-  });
-  $("#mq").focus();
-}
-
 /* ------------------------------------------------------------------ agent */
 async function agent(main) {
   const [K, N, R] = await Promise.all([api("skills"), api("notes"), api("reminders")]);
@@ -320,56 +288,256 @@ async function agent(main) {
   $("#saveNotes").onclick = async () => { await api("notes", { notes: $("#notes").value.split("\n") }); toast("Notes saved"); };
 }
 
+/* ------------------------------------------------------------------ timeline (replaces the Memory page) */
+const TL = { day: null, items: [], i: -1, cache: new Map(), days: [] };
+const hhmm = ts => new Date(ts * 1000).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
+const isoDay = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+async function timeline(main, at) {
+  const M0 = await api("memory");
+  const paused = M0.paused_until * 1000 > Date.now();
+  const day = at ? isoDay(new Date(at * 1000)) : (TL.day || isoDay(new Date()));
+  main.innerHTML = `<div class="page wide"><header class="tl-head"><div><h1>Timeline</h1>
+      <p class="mute">${M0.on ? `${M0.stats.entries.toLocaleString()} moments of text${M0.stats.frames ? ` and ${M0.stats.frames.toLocaleString()} screenshots` : ""}, ${M0.stats.mb} MB, only on this PC.` : "Screen memory isn't added. Add it in Modules to fill your Timeline."}${paused ? " Paused for now." : ""}</p></div>
+      <div class="row"><button class="ghost" id="pause">${paused ? "Resume" : "Pause for 1 hour"}</button><button class="ghost danger" id="forget">Delete everything</button></div></header>
+    <div class="tl-search"><input type="search" id="tq" placeholder="Search everything you saw and heard (names, words, links)" aria-label="Search your memory"><div class="tl-hits" id="hits" hidden></div></div>
+    <div class="tl-day"><button class="ghost small" id="prev" aria-label="Previous day">‹</button><strong id="dayLbl"></strong><button class="ghost small" id="next" aria-label="Next day">›</button></div>
+    <div class="viewer" id="viewer"><p class="empty">Loading…</p></div>
+    <div class="tl-info"><div id="info" class="mute"></div>
+      <div class="row"><button class="ghost small" id="copy">Copy text</button><button class="ghost small" id="showText">Show text</button>
+        <button class="ghost small danger" id="delHour">Delete this hour</button><button class="ghost small danger" id="delDay">Delete this day</button></div></div>
+    <pre class="tl-text" id="tltext" hidden></pre>
+    <div class="strip" id="strip" tabindex="0" role="slider" aria-label="Scroll through the day (arrow keys)"></div>
+    <div class="legend" id="legend"></div></div>`;
+  $("#pause").onclick = async () => { await api("memory/pause", { minutes: paused ? 0 : 60 }); toast(paused ? "Memory resumed" : "Paused for 1 hour"); go("timeline"); };
+  $("#forget").onclick = async () => {
+    if (!await confirmBox("Delete all memory?", "All remembered text and screenshots are deleted from this PC. This can't be undone.", "Delete everything")) return;
+    await api("memory/forget", { confirm: true }); toast("Memory deleted"); TL.day = null; go("timeline"); };
+  $("#prev").onclick = () => stepDay(-1); $("#next").onclick = () => stepDay(1);
+  $("#copy").onclick = async () => { const t = await itemText(TL.items[TL.i]); await window.pywebview.api.copy(t); toast("Copied"); };
+  $("#showText").onclick = async () => { const p = $("#tltext"); if (!p.hidden) { p.hidden = true; return; } p.textContent = await itemText(TL.items[TL.i]) || "(no text)"; p.hidden = false; };
+  $("#delHour").onclick = () => delRange(3600); $("#delDay").onclick = () => delRange(86400);
+  const strip = $("#strip");
+  const pick = ev => { if (!$("#lane")) return; const r = $("#lane").getBoundingClientRect(); const ts = TL.start + (ev.clientX - r.left) / r.width * (TL.end - TL.start); show(nearest(ts)); };
+  strip.onmousedown = ev => { pick(ev); const mv = e => pick(e); window.addEventListener("mousemove", mv); window.addEventListener("mouseup", () => window.removeEventListener("mousemove", mv), { once: true }); };
+  strip.onkeydown = ev => { if (ev.key === "ArrowLeft") show(TL.i - 1); else if (ev.key === "ArrowRight") show(TL.i + 1); else return; ev.preventDefault(); };
+  const tq = $("#tq"), hits = $("#hits");
+  tq.addEventListener("keydown", async ev => {
+    if (ev.key === "Escape") { hits.hidden = true; return; }
+    if (ev.key !== "Enter") return;
+    const q = tq.value.trim(); if (!q) { hits.hidden = true; return; }
+    const r = await api("memory/search?q=" + encodeURIComponent(q));
+    const seen = new Set(); const list = r.hits.filter(h => { const k = h.app + h.title + Math.round(h.ts / 300); if (seen.has(k)) return false; seen.add(k); return true; });
+    hits.innerHTML = list.length ? "" : `<p class="empty">Nothing found for “${esc(q)}”.</p>`;
+    list.slice(0, 40).forEach(h => {
+      const b = document.createElement("button"); b.className = "hit";
+      b.innerHTML = `<small>${when(h.ts)}, ${esc(appName(h.app))}${h.title && h.title.toLowerCase() !== appName(h.app).toLowerCase() ? ", " + esc(h.title) : ""}</small><span>${esc(h.snippet).replace(/\[/g, "<mark>").replace(/\]/g, "</mark>")}</span>`;
+      b.onclick = () => { hits.hidden = true; loadDay(isoDay(new Date(h.ts * 1000)), h.ts); };
+      hits.appendChild(b);
+    });
+    hits.hidden = false;
+  });
+  await loadDay(day, at);
+  strip.focus({ preventScroll: true });
+}
+async function loadDay(day, at) {
+  const r = await api("timeline/day?date=" + day);
+  TL.day = r.date; TL.items = r.items; TL.days = r.days; TL.i = -1;
+  const d = new Date(r.date + "T00:00:00");
+  $("#dayLbl").textContent = r.date === isoDay(new Date()) ? "Today" : d.toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" });
+  $("#prev").disabled = !r.days.some(x => x < r.date); $("#next").disabled = !r.days.some(x => x > r.date);
+  const strip = $("#strip"), legend = $("#legend");
+  if (!TL.items.length) {
+    strip.innerHTML = ""; legend.innerHTML = "";
+    $("#viewer").innerHTML = `<p class="empty">Nothing remembered on this day.</p>`; $("#info").textContent = ""; return;
+  }
+  const h0 = new Date(TL.items[0].ts * 1000); h0.setMinutes(0, 0, 0);
+  const h1 = new Date(TL.items[TL.items.length - 1].ts * 1000); h1.setMinutes(0, 0, 0); h1.setHours(h1.getHours() + 1);
+  TL.start = h0 / 1000; TL.end = h1 / 1000;
+  const x = ts => ((ts - TL.start) / (TL.end - TL.start) * 100).toFixed(3) + "%";
+  let html = TL.items.map(it => `<i class="${it.kind}" style="left:${x(it.ts)};background:${it.color}"></i>`).join("");
+  for (let t = TL.start; t <= TL.end; t += 3600) html += `<b style="left:${x(t)}">${hhmm(t)}</b>`;
+  strip.innerHTML = `<div class="lane" id="lane">${html}<span class="mark" id="mark"></span></div>`;
+  const count = {}; TL.items.forEach(it => { count[it.app] = (count[it.app] || 0) + 1; });
+  legend.innerHTML = Object.entries(count).sort((a, b) => b[1] - a[1]).slice(0, 6).map(([a]) =>
+    `<span><i style="background:${TL.items.find(it => it.app === a).color}"></i>${esc(a)}</span>`).join("");
+  show(at ? nearest(at, true) : TL.items.length - 1);
+}
+function nearest(ts, preferFrame) {
+  let best = 0, bd = Infinity;
+  TL.items.forEach((it, k) => { const d = Math.abs(it.ts - ts) - (preferFrame && it.kind === "frame" && Math.abs(it.ts - ts) < 120 ? 1e6 : 0); if (d < bd) { bd = d; best = k; } });
+  return best;
+}
+async function show(k) {
+  if (!TL.items.length) return;
+  k = Math.max(0, Math.min(TL.items.length - 1, k)); if (k === TL.i) return;
+  TL.i = k; const it = TL.items[k];
+  $("#mark").style.left = ((it.ts - TL.start) / (TL.end - TL.start) * 100) + "%";
+  $("#info").innerHTML = `<strong>${hhmm(it.ts)}</strong> ${esc(it.app)}${it.title ? ", " + esc(it.title) : ""}`;
+  $("#tltext").hidden = true;
+  const v = $("#viewer");
+  if (it.kind === "text") { v.innerHTML = `<div class="textshot">${esc(it.text)}</div>`; return; }
+  let f = TL.cache.get(it.id);
+  if (!f) { f = await api("frame?id=" + it.id); TL.cache.set(it.id, f); if (TL.cache.size > 60) TL.cache.delete(TL.cache.keys().next().value); }
+  if (TL.i !== k) return;                     // moved on while loading
+  v.innerHTML = f.jpg ? `<img alt="Screenshot of ${esc(it.app)} at ${hhmm(it.ts)}" src="data:image/jpeg;base64,${f.jpg}">` : `<p class="empty">This screenshot was deleted.</p>`;
+}
+async function itemText(it) { if (!it) return ""; if (it.kind === "text") return it.text; const f = TL.cache.get(it.id) || await api("frame?id=" + it.id); return f.text || ""; }
+function stepDay(dir) {
+  const other = dir < 0 ? TL.days.filter(x => x < TL.day).sort().pop() : TL.days.filter(x => x > TL.day).sort()[0];
+  if (other) loadDay(other);
+}
+async function delRange(span) {
+  const it = TL.items[TL.i]; if (!it) return;
+  let since, until, what;
+  if (span === 3600) { const h = new Date(it.ts * 1000); h.setMinutes(0, 0, 0); since = h / 1000; until = since + 3600; what = `everything from ${hhmm(since)} to ${hhmm(until)}`; }
+  else { since = new Date(TL.day + "T00:00:00") / 1000; until = since + 86400; what = `everything from ${$("#dayLbl").textContent.toLowerCase() === "today" ? "today" : $("#dayLbl").textContent}`; }
+  if (!await confirmBox("Delete from your memory?", `Screenshots and text: ${what}. This can't be undone.`, "Delete")) return;
+  await api("timeline/delete", { since, until, confirm: true }); TL.cache.clear(); toast("Deleted"); loadDay(TL.day);
+}
+
+/* ------------------------------------------------------------------ words: dictionary, snippets, styles */
+const STYLE_NAMES = { neutral: "Normal", casual: "Casual chat", formal: "Formal", code: "Code", prompt: "AI prompt", verbatim: "Exactly as said" };
+async function words(main) {
+  const [C, L] = await Promise.all([api("config"), api("learn")]);
+  const styleSel = (v, attrs = "") => `<select ${attrs}>${Object.entries(STYLE_NAMES).map(([k, t]) => `<option value="${k}" ${k === v ? "selected" : ""}>${t}</option>`).join("")}</select>`;
+  const snipRow = (k = "", v = "") => `<div class="pair"><input type="text" class="k" value="${esc(k)}" placeholder="When you say…" aria-label="Trigger phrase"><textarea class="v" rows="2" placeholder="…Murmur types this" aria-label="Text to type">${esc(v)}</textarea><button class="ghost small" data-del aria-label="Delete">Delete</button></div>`;
+  const styleRow = (k = "", v = "neutral", ph = "") => `<div class="pair two"><input type="text" class="k" value="${esc(k)}" placeholder="${ph}" aria-label="App or site">${styleSel(v, 'class="v" aria-label="Style"')}<button class="ghost small" data-del aria-label="Delete">Delete</button></div>`;
+  main.innerHTML = `<div class="page"><header><h1>Words</h1><p class="mute">How Murmur spells, expands and writes for you.</p></header><div class="settings">
+    ${L.words.length ? `<section><h2>Words you say often</h2><p class="faint">Add them so they're always spelled right.</p>
+      <div class="row">${L.words.map(w => `<button class="ghost" data-addword="${esc(w)}">Add ${esc(w)}</button>`).join("")}</div></section>` : ""}
+    <section><h2>Dictionary</h2><p class="faint">Names and terms, one per line. They help both hearing and spelling.</p>
+      <textarea id="dict" style="min-height:150px">${esc((C.dictionary || []).join("\n"))}</textarea>
+      <div class="row end"><button class="primary" id="saveDict">Save dictionary</button></div></section>
+    <section><h2>Snippets</h2><p class="faint">Say a phrase and Murmur types the text instead, like your sign-off or address.</p>
+      <div id="snips" class="pairs">${Object.entries(C.snippets || {}).map(([k, v]) => snipRow(k, v)).join("")}</div>
+      <div class="row end"><button class="ghost" id="addSnip">Add a snippet</button><button class="primary" id="saveSnips">Save snippets</button></div></section>
+    <section><h2>Styles</h2><p class="faint">How Murmur writes in each app. Prompt mode always writes AI prompts; these apply in Everyday mode.</p>
+      <div class="r"><div><span>Everywhere else</span><small>When no app or site below matches</small></div>${styleSel(C.default_style, 'id="defStyle" aria-label="Default style"')}</div>
+      <h3 class="sub">Apps</h3><div id="apps" class="pairs">${Object.entries(C.app_styles || {}).map(([k, v]) => styleRow(k, v, "app.exe")).join("")}</div>
+      <h3 class="sub">Sites and window titles</h3><div id="sites" class="pairs">${Object.entries(C.title_styles || {}).map(([k, v]) => styleRow(k, v, "word in the title, like gmail")).join("")}</div>
+      <div class="row end"><button class="ghost" id="addApp">Add an app</button><button class="ghost" id="addSite">Add a site</button><button class="primary" id="saveStyles">Save styles</button></div></section>
+  </div></div>`;
+  const wireDel = root => root.querySelectorAll("[data-del]").forEach(b => b.onclick = () => b.parentElement.remove());
+  wireDel(main);
+  const add = (id, html) => { const box = $(id); box.insertAdjacentHTML("beforeend", html); wireDel(box); box.lastElementChild.querySelector("input").focus(); };
+  $("#addSnip").onclick = () => add("#snips", snipRow());
+  $("#addApp").onclick = () => add("#apps", styleRow("", "casual", "app.exe"));
+  $("#addSite").onclick = () => add("#sites", styleRow("", "casual", "word in the title, like gmail"));
+  const pairs = (id, lower) => Object.fromEntries([...$(id).querySelectorAll(".pair")].map(p => [p.querySelector(".k").value.trim(), p.querySelector(".v").value])
+    .filter(([k]) => k).map(([k, v]) => [lower ? k.toLowerCase() : k, v]));
+  $("#saveDict").onclick = async () => { await api("settings", { dictionary: [...new Set($("#dict").value.split("\n").map(s => s.trim()).filter(Boolean))] }); toast("Dictionary saved"); };
+  $("#saveSnips").onclick = async () => { await api("settings", { snippets: pairs("#snips", true) }); toast("Snippets saved"); };
+  $("#saveStyles").onclick = async () => { await api("settings", { default_style: $("#defStyle").value, app_styles: pairs("#apps", true), title_styles: pairs("#sites", true) }); toast("Styles saved"); };
+  main.querySelectorAll("[data-addword]").forEach(b => b.onclick = async () => {
+    await api("settings", { dictionary: [...new Set([...(C.dictionary || []), b.dataset.addword])] }); toast(`Added ${b.dataset.addword}`); go("words"); });
+}
+
 /* ------------------------------------------------------------------ settings */
 async function settings(main) {
-  const C = await api("config");
-  const L = await api("learn");
-  const row = (key, title, sub, kind = "bool", opts = null) => {
-    let ctl;
-    if (kind === "bool") ctl = switchEl(!!C[key], "var(--voice)", `data-key="${key}" aria-label="${esc(title)}"`);
-    else ctl = `<select data-key="${key}" aria-label="${esc(title)}">${opts.map(([v, t]) => `<option value="${esc(v)}" ${String(C[key]) === String(v) ? "selected" : ""}>${esc(t)}</option>`).join("")}</select>`;
-    return `<div class="r"><div><span>${esc(title)}</span>${sub ? `<small>${esc(sub)}</small>` : ""}</div>${ctl}</div>`;
-  };
+  const [C, O] = await Promise.all([api("config"), api("options")]);
+  const sw = (key, on, title) => switchEl(on, "var(--voice)", `data-set="${key}" aria-label="${esc(title)}"`);
+  const row = (key, title, sub, ctl) => `<div class="r"><div><span>${esc(title)}</span>${sub ? `<small>${esc(sub)}</small>` : ""}</div>${ctl ?? sw(key, !!C[key], title)}</div>`;
+  const sel = (key, opts, val = C[key], title = key) => `<select data-set="${key}" aria-label="${esc(title)}">${opts.map(([v, t]) => `<option value="${esc(v)}" ${String(val) === String(v) ? "selected" : ""}>${esc(t)}</option>`).join("")}</select>`;
+  const hk = (key, title, sub) => row(key, title, sub, `<input type="text" class="hotkey" data-hotkey="${key}" value="${esc(C[key] || "")}" aria-label="${esc(title)}" spellcheck="false">`);
   const langs = (C.languages || []).join(",");
-  main.innerHTML = `<div class="page"><header><h1>Settings</h1></header><div class="settings">
-    <section><h2>Talking</h2><div class="rows">
-      ${row("mouse_buttons", "Mouse side buttons", "Rear button starts and stops talking, front button presses Enter")}
-      <div class="r"><div><span>Languages you speak</span><small>Murmur listens for these</small></div>
-        <select id="langs"><option value="">Any language</option><option value="en,ru" ${langs === "en,ru" ? "selected" : ""}>English and Russian</option>
-        <option value="en" ${langs === "en" ? "selected" : ""}>English only</option><option value="ru" ${langs === "ru" ? "selected" : ""}>Russian only</option></select></div>
+  const voice = (S.added || []).includes("dictation");
+  main.innerHTML = `<div class="page"><header><h1>Settings</h1><p class="mute">Changes apply at once.</p></header><div class="settings">
+    ${voice ? `<section><h2>Talking</h2><div class="rows">
+      ${row("mouse_buttons", "Mouse side buttons", "They stop doing Back and Forward while Murmur runs")}
+      ${row("mouse_dictate_button", "Button that starts talking", "The other one presses Enter", sel("mouse_dictate_button", [["x1", "Rear button (near your palm)"], ["x2", "Front button"]]))}
+      ${row("microphone", "Microphone", "", sel("microphone", [["", "Windows default"], ...O.microphones.map(m => [m.id, m.name])], C.microphone ?? ""))}
+      ${row("languages", "Languages you speak", "Murmur listens for these", sel("languages", [["", "Any language"], ["en,ru", "English and Russian"], ["en", "English only"], ["ru", "Russian only"]], langs))}
+      ${row("mic_keep_warm_seconds", "Keep the microphone ready after talking", "The next press starts instantly", sel("mic_keep_warm_seconds", [[0, "Off"], [60, "1 minute"], [300, "5 minutes"], [-1, "Always"]]))}
       ${row("sounds", "Sounds", "A soft click when Murmur starts and stops listening")}
+    </div></section>
+    <section><h2>Shortcuts</h2><p class="faint">Type keys joined with +, like ctrl+windows, rctrl, f9 or ctrl+space.</p><div class="rows">
+      ${hk("hotkey_dictate", "Talk", "Hold to talk, or double-tap for hands-free")}
+      ${hk("hotkey_command", "Edit selected text", "Hold, then say what to change")}
+      ${hk("hotkey_paste_last", "Paste the last dictation again")}
+      ${hk("hotkey_mode_toggle", "Switch Everyday and Prompt mode")}
+    </div></section>
+    <section><h2>Typing</h2><div class="rows">
+      ${row("insert_method", "Put text in by", "Use typing if an app blocks paste", sel("insert_method", [["paste", "Pasting"], ["type", "Typing it"]]))}
+      ${row("restore_clipboard", "Restore my clipboard after pasting")}
       ${row("add_trailing_space", "Space after each dictation", "Useful when you dictate several sentences in a row")}
-      ${row("indicator_position", "Indicator position", "", "select", ["bottom", "top", "left", "right", "bottom-left", "bottom-right", "top-left", "top-right"].map(p => [p, p[0].toUpperCase() + p.slice(1).replace("-", " ")]))}
+      ${row("spoken_newlines", "Say “new line” for line breaks")}
+      ${row("popup_when_no_textbox", "No text box selected: show the text with Copy and Insert")}
+      ${row("indicator_position", "Indicator position", "", sel("indicator_position", ["bottom", "top", "left", "right", "bottom-left", "bottom-right", "top-left", "top-right"].map(p => [p, p[0].toUpperCase() + p.slice(1).replace("-", " ")])))}
+      ${row("show_idle_pill", "Small marker while idle", "Click it for your last dictation")}
     </div></section>
     <section><h2>Cleanup</h2><div class="rows">
-      ${row("llm_model", "Cleanup model", "The light one uses a third of the graphics memory and is a little less exact", "select",
-        [["murmur-editor-v3-15b", "Standard (1.7 GB)"], ["murmur-editor-s05v4-soup-taught", "Light (0.55 GB)"]])}
-      ${row("polish", "How much it rewrites", "Smart understands what you meant; Only the basics fixes punctuation and filler words", "select", [["smart", "Smart"], ["light", "Only the basics"]])}
-    </div></section>
-    <section><h2>Memory</h2><div class="rows">
-      ${row("memory_days", "Keep remembered text for", "", "select", [[7, "7 days"], [14, "14 days"], [30, "30 days"], [90, "90 days"]])}
-      ${row("frames_days", "Keep screenshots for", "Only when Screenshots and Timeline is on", "select", [[3, "3 days"], [7, "7 days"], [14, "14 days"], [30, "30 days"]])}
+      ${row("llm_model", "Cleanup model", "The light one uses a third of the graphics memory and is a little less exact", sel("llm_model", [["murmur-editor-v3-15b", "Standard (1.7 GB)"], ["murmur-editor-s05v4-soup-taught", "Light (0.55 GB)"]]))}
+      ${row("polish", "How much it rewrites", "Smart understands what you meant; Only the basics fixes punctuation and filler words", sel("polish", [["smart", "Smart"], ["light", "Only the basics"]]))}
       ${row("keep_audio", "Keep recordings of your dictations", "For playing them back in History, 7 days")}
+    </div></section>` : ""}
+    <section><h2>Memory</h2><div class="rows">
+      ${row("memory_days", "Keep remembered text for", "", sel("memory_days", [[7, "7 days"], [14, "14 days"], [30, "30 days"], [90, "90 days"]]))}
+      ${row("frames_days", "Keep screenshots for", "Only with Screenshots and Timeline", sel("frames_days", [[3, "3 days"], [7, "7 days"], [14, "14 days"], [30, "30 days"]]))}
     </div></section>
-    ${L.words.length ? `<section><h2>Words you say often</h2><p class="faint">Add them to your dictionary so they're always spelled right.</p>
-      <div class="row">${L.words.map(w => `<button class="ghost" data-add="${esc(w)}">Add ${esc(w)}</button>`).join("")}</div></section>` : ""}
-    <section><h2>Dictionary</h2><p class="faint">Names and terms, one per line. They help both hearing and spelling.</p>
-      <textarea id="dict" style="min-height:140px">${esc((C.dictionary || []).join("\n"))}</textarea>
-      <div class="row end"><button class="primary" id="saveDict">Save dictionary</button></div></section>
+    <section><h2>Windows</h2><div class="rows">
+      ${row("start_with_windows", "Start Murmur when Windows starts", "", sw("start_with_windows", O.startup, "Start with Windows"))}
+    </div></section>
+    ${voice ? `<section><h2>Speech recognition</h2><div class="rows">
+      ${row("whisper_model", "Model", "Turbo is the best speed and accuracy; others download when chosen", sel("whisper_model", [["large-v3-turbo", "Large v3 turbo"], ["large-v3", "Large v3 (slower)"], ["distil-large-v3", "Distil large v3 (English)"], ["medium", "Medium"], ["small", "Small (lightest)"]]))}
+      ${row("device", "Run it on", "", sel("device", [["auto", "Graphics card if possible"], ["cuda", "Graphics card"], ["cpu", "Processor"]]))}
+    </div></section>` : ""}
     <section><h2>Your data</h2><div class="row"><button class="ghost" id="data">Open the data folder</button>
-      <button class="ghost" id="setupAgain">Run the first-time setup again</button></div></section>
+      <button class="ghost" id="setupAgain">Run the first-time setup again</button><button class="ghost" id="classic">Classic settings</button></div></section>
   </div></div>`;
-  main.querySelectorAll("[data-key]").forEach(el => el.addEventListener("change", async () => {
-    let v = el.type === "checkbox" ? el.checked : el.value;
-    if (["memory_days", "frames_days"].includes(el.dataset.key)) v = Number(v);
-    await api("config", { [el.dataset.key]: v }); toast("Saved");
+  const NUM = ["memory_days", "frames_days", "mic_keep_warm_seconds"];
+  main.querySelectorAll("[data-set]").forEach(el => el.addEventListener("change", async () => {
+    const k = el.dataset.set; let v = el.type === "checkbox" ? el.checked : el.value;
+    if (NUM.includes(k)) v = Number(v);
+    if (k === "languages") v = v ? v.split(",") : [];
+    if (k === "microphone") v = v === "" ? null : Number(v);
+    const r = await api("settings", { [k]: v });
+    toast(r.error ? r.error : r.reloading ? "Saved. Reloading speech recognition…" : "Saved");
   }));
-  $("#langs").onchange = async e => { await api("config", { languages: e.target.value ? e.target.value.split(",") : [] }); toast("Saved"); };
-  $("#saveDict").onclick = async () => { await api("config", { dictionary: [...new Set($("#dict").value.split("\n").map(s => s.trim()).filter(Boolean))] }); toast("Dictionary saved"); };
-  main.querySelectorAll("[data-add]").forEach(b => b.onclick = async () => {
-    await api("config", { dictionary: [...new Set([...(C.dictionary || []), b.dataset.add])] }); toast(`Added ${b.dataset.add}`); go("settings"); });
+  main.querySelectorAll("[data-hotkey]").forEach(el => {
+    const save = async () => {
+      if (el.value.trim() === (C[el.dataset.hotkey] || "")) return;
+      const r = await api("settings", { [el.dataset.hotkey]: el.value.trim().toLowerCase() });
+      el.classList.toggle("bad", !!r.error);
+      if (r.error) toast(r.error); else { C[el.dataset.hotkey] = el.value.trim().toLowerCase(); toast("Shortcut saved"); }
+    };
+    el.addEventListener("change", save); el.addEventListener("keydown", e => { if (e.key === "Enter") el.blur(); });
+  });
   $("#data").onclick = () => api("action", { name: "open_data" });
   $("#setupAgain").onclick = () => firstRun();
+  $("#classic").onclick = () => api("action", { name: "classic" });
+}
+
+/* ------------------------------------------------------------------ type to Murmur (on Home) */
+const convo = [];          // this window's questions and answers
+function askBar() {
+  if (!(S.added || []).includes("ask")) return "";
+  return `<form class="askbar" id="askForm" autocomplete="off">
+      <input type="text" id="askIn" placeholder="Type to Murmur: open YouTube, remind me in 10 minutes, what was that link…" aria-label="Type to Murmur">
+      <button class="primary" type="submit">Ask</button></form>
+    <div class="convo" id="convo" aria-live="polite">${convo.map(turnHtml).join("")}</div>`;
+}
+function turnHtml(t) {
+  return `<div class="turn"><p class="q">${esc(t.q)}</p>${t.a == null ? `<p class="a mute">Thinking…</p>` :
+    `<p class="a">${esc(t.a)}</p>${t.buttons && t.buttons.length ? `<div class="row">${t.buttons.map(b => `<button class="ghost small" data-k="${b.key}" data-i="${b.i}">${esc(b.label)}</button>`).join("")}</div>` : ""}
+     ${t.seconds != null ? `<p class="faint">${t.seconds} s</p>` : ""}`}</div>`;
+}
+function wireAsk() {
+  const f = $("#askForm"); if (!f) return;
+  const box = $("#convo");
+  const paint = () => { box.innerHTML = convo.slice(-6).map(turnHtml).join(""); wireButtons(); };
+  const wireButtons = () => box.querySelectorAll("[data-k]").forEach(b => b.onclick = async () => {
+    const r = await api("ask/button", { key: b.dataset.k, i: Number(b.dataset.i) });
+    toast(r.error || r.text || "Done"); b.disabled = true; });
+  wireButtons();
+  f.onsubmit = async ev => {
+    ev.preventDefault();
+    const q = $("#askIn").value.trim(); if (!q) return;
+    $("#askIn").value = "";
+    const t = { q, a: null }; convo.push(t); paint();
+    const r = await api("ask", { text: q });
+    Object.assign(t, { a: r.text || r.error || "", buttons: r.buttons, seconds: r.seconds }); paint();
+    if (r.timeline) go("timeline:" + Math.round(r.timeline));
+  };
 }
 
 /* ------------------------------------------------------------------ first run */
@@ -503,4 +671,7 @@ async function boot() {
     if (!S.first_run_done) firstRun();
   } catch (e) { /* offline screen is showing */ }
   setInterval(() => refreshState().catch(() => {}), 5000);
+  setInterval(async () => {                 // the tray or a voice command asked this open window for a page
+    try { const r = await api("nav"); if (r.page) go(r.page); } catch (e) { /* offline */ }
+  }, 1000);
 }

@@ -121,6 +121,9 @@ that aren't installed. Idle CPU 3.5% -> 0.8% of one core.
 - [x] History (said vs. typed, playback), Memory search into the Timeline, Agent (skills, reminders, About me), Settings
 - [x] Murmur starts empty: Recommended / Choose myself / Start empty; the sidebar and Home show only what you added
 - [x] Adding a module downloads its model (speech from Hugging Face, editor from GitHub Releases, Ask model shared from your Ollama or pulled), with progress
+- [x] Timeline inside the app (scrub, search, delete an hour or day); voice and tray open it at a moment
+- [x] Words page (dictionary, snippets, per-app styles) and full Settings: everything moved out of the old window
+- [x] Type to Murmur on Home (same as "Murmur, …", with action buttons)
 - [ ] Shareable stats card
 - [ ] Installer (last)
 

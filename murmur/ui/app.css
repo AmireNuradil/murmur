@@ -189,6 +189,50 @@ dialog::backdrop { background: rgba(8,10,18,.6); }
 .toast { position: fixed; bottom: 22px; left: 50%; transform: translate(-50%, 20px); background: var(--ink); color: var(--night); padding: 9px 18px; border-radius: 999px; font-weight: 600; opacity: 0; transition: .2s; pointer-events: none; }
 .toast.show { opacity: 1; transform: translate(-50%, 0); }
 
+/* ---------- type to Murmur */
+.askbar { display: flex; gap: 10px; margin: 0 0 18px; }
+.askbar input { font-size: 16px; padding: 12px 16px; border-radius: 999px; }
+.convo { display: grid; gap: 14px; margin-bottom: 26px; }
+.convo:empty { display: none; }
+.turn { display: grid; gap: 6px; padding: 14px 18px; background: var(--deep); border-radius: var(--r-m); border-left: 3px solid var(--agent); }
+.turn .q { color: var(--mute); font-size: 14px; }
+.turn .a { white-space: pre-line; line-height: 1.6; }
+
+/* ---------- timeline */
+.page.wide { max-width: 1240px; }
+.tl-head { display: flex !important; justify-content: space-between; align-items: flex-start; gap: 20px; flex-wrap: wrap; }
+.tl-search { position: relative; margin-bottom: 14px; }
+.tl-hits { position: absolute; left: 0; right: 0; top: calc(100% + 6px); z-index: 5; max-height: 380px; overflow-y: auto; display: grid; gap: 4px;
+  padding: 8px; background: var(--deep); border: 1px solid var(--line); border-radius: var(--r-m); box-shadow: 0 18px 40px rgba(5,8,18,.55); }
+.tl-hits .hit { text-align: left; background: var(--raised); }
+.tl-day { display: flex; gap: 12px; align-items: center; margin-bottom: 10px; }
+.tl-day strong { font: 600 17px var(--display); min-width: 220px; text-align: center; }
+.viewer { background: #0d111c; border-radius: var(--r-m); aspect-ratio: 16 / 9; max-height: 56vh; width: 100%; display: grid; place-items: center; overflow: hidden; }
+.viewer img { width: 100%; height: 100%; object-fit: contain; display: block; }
+.textshot { width: 100%; height: 100%; padding: 26px 30px; overflow-y: auto; white-space: pre-wrap; color: var(--mute); line-height: 1.6; }
+.tl-info { display: flex; justify-content: space-between; align-items: center; gap: 14px; flex-wrap: wrap; margin: 12px 0; }
+.tl-info strong { color: var(--ink); font-weight: 600; margin-right: 6px; }
+.tl-text { white-space: pre-wrap; font: 13.5px/1.55 var(--text); background: var(--deep); border-radius: var(--r-s); padding: 14px 16px; max-height: 220px; overflow-y: auto; color: var(--mute); margin: 0 0 12px; }
+.strip { position: relative; height: 66px; background: var(--deep); border-radius: var(--r-s); cursor: pointer; user-select: none; margin-top: 4px; }
+.strip .lane { position: absolute; inset: 0 26px; }
+.strip i { position: absolute; top: 10px; height: 28px; width: 3px; border-radius: 2px; opacity: .9; }
+.strip i.text { top: 18px; height: 12px; opacity: .55; }
+.strip b { position: absolute; bottom: 4px; transform: translateX(-50%); font: 500 11px var(--text); color: var(--faint); }
+.strip b::before { content: ""; position: absolute; left: 50%; bottom: 16px; height: 6px; border-left: 1px solid var(--line); }
+.strip .mark { position: absolute; top: 4px; bottom: 22px; width: 2px; background: var(--ink); box-shadow: 0 0 0 3px rgba(237,241,250,.15); transform: translateX(-1px); pointer-events: none; }
+.strip:focus-visible { outline: 2px solid var(--memory); }
+.legend { display: flex; gap: 16px; flex-wrap: wrap; margin-top: 10px; color: var(--mute); font-size: 13px; }
+.legend i { display: inline-block; width: 9px; height: 9px; border-radius: 3px; margin-right: 6px; }
+
+/* ---------- words */
+.pairs { display: grid; gap: 6px; }
+.pair { display: grid; grid-template-columns: minmax(160px, 1fr) 2fr auto; gap: 8px; align-items: start; }
+.pair.two { grid-template-columns: minmax(160px, 2fr) minmax(150px, 1fr) auto; }
+.pair textarea { min-height: 42px; }
+h3.sub { margin: 14px 0 4px; color: var(--mute); font-size: 14px; font-weight: 600; }
+input.hotkey { width: 200px; font-weight: 600; text-align: center; }
+input.hotkey.bad { border-color: var(--warn); }
+
 @media (max-width: 1000px) {
   .pillars, .say, .grid2, .choice { grid-template-columns: 1fr; }
   .split { grid-template-columns: 1fr; height: auto; }

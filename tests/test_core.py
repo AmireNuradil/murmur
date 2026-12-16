@@ -618,7 +618,8 @@ class ModulesAndApp(TempDir):
         a = api_mod.Api(Ctl())
         try:
             a.start()
-            info = _json.load(open(api_mod.API_FILE))
+            with open(api_mod.API_FILE, encoding="utf-8") as fh:
+                info = _json.load(fh)
             url = f"http://127.0.0.1:{info['port']}/"
             self.assertEqual(requests.get(url + "history", timeout=5).status_code, 403)
             h = {"X-Murmur-Token": info["token"]}
@@ -642,6 +643,78 @@ class ModulesAndApp(TempDir):
         finally:
             a.stop()
             api_mod.API_FILE = old
+
+
+class AppPages(TempDir):
+    """The app's Settings, Timeline and typed questions, through the API (no HTTP needed)."""
+    def setUp(self):
+        super().setUp()
+        from PIL import Image
+        from murmur import api as api_mod, memory
+        cfg = offline_config(screen_memory=True, memory_screenshots=True, frames_ocr=False)
+        mem = memory.ScreenMemory(cfg)
+        mem.dir, mem.path = self.tmp, os.path.join(self.tmp, "m.db")
+        self.base = time.time() - 600
+        for k in range(3):
+            mem._save_frame(Image.new("RGB", (640, 360), (k * 60, 40, 40)), "chrome.exe", f"page {k}", self.base + k * 30)
+        mem._store("chrome.exe", "🔊 Lesson", "the test moved to thursday", self.base + 100)
+        ran = []
+
+        class Ctl:
+            pass
+        c = Ctl()
+        c.cfg, c.memory, c.ran = cfg, mem, ran
+        c.settings_changed = lambda reload_model=False: ran.append(("changed", reload_model))
+        c.recorder = type("R", (), {"active": False, "_close": lambda self, force=False: ran.append("mic closed")})()
+        c.asker = type("A", (), {"handle": lambda self, q: {"text": f"Found it: {q}",
+                                                            "action": [("Open", lambda: ran.append("opened") or "Opened")]}})()
+        self.mem, self.ran = mem, ran
+        self.api = api_mod.Api(c)
+
+    def tearDown(self):
+        if self.mem._db:
+            self.mem._db.close()
+        super().tearDown()
+
+    def test_settings(self):
+        r = self.api.r_settings(hotkey_dictate="ctrl+nonsensekey")
+        self.assertIn("error", r)
+        self.assertNotEqual(self.api.ctl.cfg.get("hotkey_dictate"), "ctrl+nonsensekey")
+        self.api.r_settings(mouse_dictate_button="x2", microphone=3)
+        self.assertEqual((self.api.ctl.cfg.get("mouse_dictate_button"), self.api.ctl.cfg.get("mouse_enter_button")), ("x2", "x1"))
+        self.assertIn("mic closed", self.ran)                       # the next dictation uses the new microphone
+        self.assertEqual(self.api.r_settings(whisper_model="small")["reloading"], True)
+
+    def test_timeline_and_frames(self):
+        import datetime as _dt
+        day = _dt.date.fromtimestamp(self.base).isoformat()
+        r = self.api.r_timeline_day(day)
+        kinds = [i["kind"] for i in r["items"]]
+        self.assertEqual(kinds.count("frame"), 3)
+        self.assertIn("text", kinds)                                 # heard audio always gets its own entry
+        f = self.api.r_frame(r["items"][0]["id"])
+        self.assertTrue(f["jpg"].startswith("/9j/"))                 # a JPEG
+        with self.mem._lock:                                         # a path that leaves the screenshot folder
+            db = self.mem._open()
+            db.execute("INSERT INTO frames(ts, app, title, path, text) VALUES (?,?,?,?,?)",
+                       (self.base, "x", "x", "../../m.db", ""))
+            db.commit()
+            bad = db.execute("SELECT max(id) FROM frames").fetchone()[0]
+        self.assertEqual(self.api.r_frame(bad), {"error": "deleted"})
+        self.assertEqual(self.api.r_timeline_delete(self.base - 1, self.base + 200), {"error": "not confirmed"})
+        self.api.r_timeline_delete(self.base - 1, self.base + 200, confirm=True)
+        self.assertEqual(self.api.r_timeline_day(day)["items"], [])
+
+    def test_typed_ask_and_nav(self):
+        r = self.api.r_ask("find my physics homework")
+        self.assertEqual(r["text"], "Found it: find my physics homework")
+        self.assertEqual([b["label"] for b in r["buttons"]], ["Open"])
+        b = r["buttons"][0]
+        self.assertEqual(self.api.r_ask_button(b["key"], b["i"]), {"ok": True, "text": "Opened"})
+        self.assertIn("error", self.api.r_ask_button(b["key"], b["i"]))   # buttons work once
+        self.api.goto = "timeline:123"
+        self.assertEqual(self.api.r_nav(), {"page": "timeline:123"})
+        self.assertEqual(self.api.r_nav(), {"page": None})
 
 
 class Privacy(unittest.TestCase):

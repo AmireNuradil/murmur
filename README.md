@@ -115,22 +115,23 @@ Murmur also uses the text of the window you dictate into to spell names and term
 One window for everything. It runs as its own process (Windows' built-in WebView2), so it costs nothing while
 closed, and talks to the running Murmur through a private local connection (127.0.0.1 with a random token; nothing
 is reachable from the network).
-- **Home**: your week as a waveform (words per day), words per minute, time saved vs. typing, and what to say
-- **Murmur starts empty: you build it.** Nothing runs and no model is loaded until you add a module. The first
-  start offers **Recommended** (what fits this PC), **Choose myself**, or **Start empty**. Adding a module downloads
-  what it needs (with progress on its card) and adds what it builds on; removing one also removes what needs it.
-  Without Dictation the hotkeys, mouse buttons and indicator stay off and the speech model never loads.
+- **Home**: type to Murmur (the same as saying "Murmur, …": open things, reminders, files, questions, with
+  buttons like Open / Show in folder), your week as a waveform, words per minute, time saved vs. typing
 - **Modules**: one app, you choose what it does, in three parts. **Voice** (dictation, AI cleanup, spelling names
   from the screen), **Memory** (screen memory, reading every app, screenshots + Timeline, audio memory) and
-  **Agent** (Ask Murmur, skills, agent). Each switch shows what it costs and what it keeps, and turns on what it
-  needs. Murmur checks the PC (graphics card, memory, disk) and suggests a setup that fits.
+  **Agent** (Ask Murmur, skills, agent). Each card shows what it costs and what it keeps. Murmur checks the PC
+  (graphics card, memory, disk) and suggests a setup that fits.
+- **Timeline**: your day as an app-coloured strip; click or drag through it (or use the arrow keys) to see the
+  screenshot or text of any moment, search everything you saw and heard, copy the text, delete an hour or a day,
+  pause or delete everything. *"Murmur, what was I doing at 3 pm?"* and the tray open it at that moment
 - **History**: what you said next to what Murmur typed (removed words struck through, added ones highlighted), play the recording, copy
-- **Memory**: search everything you saw and heard, open the Timeline at any result, pause, delete everything
+- **Words**: dictionary (plus words you say often), snippets (say a phrase, get your text), and how Murmur writes in each app or site
 - **Agent**: your skills (run, delete), reminders (cancel), and About me notes
-- **Settings**: mouse buttons, languages, sounds, indicator, cleanup model, how long memory is kept, dictionary, and suggested words
+- **Settings**: mouse buttons, microphone, languages, shortcuts (checked before saving), typing, indicator,
+  cleanup model, memory, start with Windows, speech model. Changes apply at once
 - **First start**: build your Murmur (Recommended / Choose myself / Start empty), then, if you added Dictation: languages, try your voice (it waits for the speech download), the controls
 
-The older settings window is still there: tray → **Classic settings** (Snippets, Styles, hotkeys, microphone).
+Everything is in the app now; the older settings window is still in the tray as **Classic settings**.
 
 Rebuild everything: `train/make_data.py` → `train/run_v4.py <murmur folder>` (needs a CUDA GPU, ~80 min on 8 GB, plus a llama.cpp clone in `train/llama.cpp`).
 

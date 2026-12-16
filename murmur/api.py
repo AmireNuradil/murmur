@@ -28,6 +28,7 @@ class Api:
         self._try = None
         self.level = 0.0
         self.pending = {}             # modules waiting for their downloads: id -> models
+        self.goto = None              # a page the open app window should show (tray, voice)
 
     # ------------------------------------------------------------------ server
     def start(self):
@@ -330,8 +331,122 @@ class Api:
         return {"raw": raw, "text": text, "seconds": round(time.time() - t, 2), "duration": round(len(audio) / 16000, 1),
                 "language": info.get("language")}
 
+    def r_nav(self):
+        page, self.goto = self.goto, None
+        return {"page": page}
+
     def r_level(self):
         return {"level": self.level, "recording": bool(self.ctl.recorder.active)}
+
+    # ------------------------------------------------------------------ settings that need more than a config write
+    STYLES = ["neutral", "casual", "formal", "code", "prompt", "verbatim"]
+
+    def r_options(self):
+        from . import startup
+        try:
+            mics = [{"id": i, "name": n} for i, n in self.ctl.microphones()]
+        except Exception:
+            mics = []
+        return {"microphones": mics, "startup": startup.is_enabled(), "styles": self.STYLES}
+
+    def r_settings(self, **new):
+        """Save settings from the app, checking hotkeys first. Applies them at once."""
+        from . import winapi
+        c = self.ctl.cfg
+        for k in ("hotkey_dictate", "hotkey_command", "hotkey_paste_last", "hotkey_mode_toggle"):
+            if k in new:
+                try:
+                    winapi.parse_hotkey(new[k])
+                except ValueError as e:
+                    return {"error": str(e), "key": k}
+        if new.get("mouse_dictate_button") in ("x1", "x2"):         # the other side button presses Enter
+            new["mouse_enter_button"] = "x2" if new["mouse_dictate_button"] == "x1" else "x1"
+        if "start_with_windows" in new:
+            from . import startup
+            startup.set_enabled(bool(new["start_with_windows"]))
+        reload_model = any(k in new and new[k] != c.get(k) for k in ("whisper_model", "whisper_model_cpu", "device"))
+        mic_changed = "microphone" in new and new["microphone"] != c.get("microphone")
+        c.update(**new)
+        if mic_changed and not self.ctl.recorder.active:
+            try:
+                self.ctl.recorder._close(force=True)      # the next dictation opens the new microphone
+            except Exception:
+                log.exception("closing the old microphone")
+        self.ctl.settings_changed(reload_model=reload_model)
+        return {"ok": True, "reloading": reload_model}
+
+    # ------------------------------------------------------------------ timeline
+    def r_timeline_day(self, date=None):
+        import datetime as _dt
+        from .timeline import app_color, day_items, nice_app
+        m = self.ctl.memory
+        day = _dt.date.fromisoformat(date) if date else _dt.date.today()
+        items = []
+        for it in day_items(m, day):
+            items.append({"kind": it["kind"], "id": it["id"], "ts": it["ts"], "app": nice_app(it["app"]),
+                          "title": it.get("title") or "", "color": app_color(it["app"]),
+                          "text": (it.get("text") or "")[:4000] if it["kind"] == "text" else ""})
+        return {"date": day.isoformat(), "items": items, "days": m.days_with_data()}
+
+    def r_frame(self, id):
+        """One screenshot (JPEG, base64) and its text. Only from Murmur's own screenshot folder."""
+        m = self.ctl.memory
+        with m._lock:
+            row = m._open().execute("SELECT path, text FROM frames WHERE id = ?", (int(id),)).fetchone()
+        if not row:
+            return {"error": "deleted"}
+        root = os.path.realpath(m.frames_dir)
+        path = os.path.realpath(os.path.join(root, row[0]))
+        if not path.startswith(root + os.sep) or not os.path.isfile(path):
+            return {"error": "deleted"}
+        with open(path, "rb") as f:
+            return {"jpg": base64.b64encode(f.read()).decode(), "text": row[1] or ""}
+
+    def r_timeline_delete(self, since, until, confirm=False):
+        if confirm is not True:
+            return {"error": "not confirmed"}
+        self.ctl.memory.delete_range(float(since), float(until))
+        log.info("Timeline: deleted %.0f min", (float(until) - float(since)) / 60)
+        return {"ok": True}
+
+    # ------------------------------------------------------------------ type to Murmur
+    def r_ask(self, text):
+        """The same as saying "Murmur, <text>", typed in the app. Actions it offers come back as buttons."""
+        text = (text or "").strip()
+        if not text:
+            return {"error": "empty"}
+        t = time.time()
+        try:
+            answer = self.ctl.asker.handle(text)
+        except Exception as e:
+            log.warning("typed ask failed: %s", e)
+            return {"text": "The model didn't respond. Try again in a moment.", "seconds": round(time.time() - t, 1)}
+        out = {"seconds": round(time.time() - t, 1), "buttons": []}
+        if isinstance(answer, dict):
+            out["text"] = answer.get("text", "")
+            if answer.get("timeline"):
+                out["timeline"] = answer["timeline"]
+            act = answer.get("action")
+            if act:
+                acts = act if isinstance(act, list) else [act]
+                key = secrets.token_hex(6)
+                self._actions = {key: acts}                  # only the latest answer's buttons stay valid
+                out["buttons"] = [{"key": key, "i": i, "label": a[0] if isinstance(a, tuple) else "Do it"}
+                                  for i, a in enumerate(acts)]
+        else:
+            out["text"] = str(answer)
+        log.info("typed ask | %.2fs", time.time() - t)
+        return out
+
+    def r_ask_button(self, key, i):
+        acts = getattr(self, "_actions", {}).get(key)
+        if not acts or not 0 <= int(i) < len(acts):
+            return {"error": "That button has expired. Ask again."}
+        a = acts[int(i)]
+        fn = a[1] if isinstance(a, tuple) else a
+        res = fn()
+        self._actions = {}
+        return {"ok": True, "text": res if isinstance(res, str) else ""}
 
     # ------------------------------------------------------------------ misc
     def r_action(self, name, **kw):
@@ -342,6 +457,8 @@ class Api:
             os.startfile(DATA)
         elif name == "mode":
             c.toggle_mode()
+        elif name == "classic":
+            c.ui(c.hub.show)
         elif name == "first_run_done":
             c.cfg.update(first_run_done=True)
         else:

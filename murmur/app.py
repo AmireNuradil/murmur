@@ -598,12 +598,7 @@ class Controller:
         return bool(getattr(self.recorder, "active", False))
 
     def show_timeline(self, at=None):
-        def go():
-            if getattr(self, "timeline", None) is None:
-                from .timeline import Timeline
-                self.timeline = Timeline(self.root, self.memory, self.cfg)
-            self.timeline.show(at)
-        self.ui(go)
+        self.open_app(f"timeline:{at:.0f}" if at else "timeline")
 
     def set_edition(self, name):
         """Light / Full for the whole app. Going Full asks first (it keeps screenshots)."""
@@ -631,6 +626,7 @@ class Controller:
     def open_app(self, page=None):
         """The main Murmur app window (its own process, so it costs nothing while closed)."""
         import subprocess
+        self.api.goto = page                    # an already open window picks this up within a second
         exe = sys.executable.replace("python.exe", "pythonw.exe")
         args = [exe, "-m", "murmur.ui"] + ([page] if page else [])
         subprocess.Popen(args, cwd=os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
