@@ -144,7 +144,9 @@ One app, every job is a slot you fill with whatever you want; the built-in choic
 - [x] Sources for the Cleanup and Ask/agent slots: built-in, Ollama at any address (your own GPU PC by IP), any
   OpenAI-style server (LM Studio, llama.cpp, vLLM, a company's server). App page: Models. Warns before sending
   anything off this PC, louder for the internet; agent tool calls work in both formats
-- Memory: our screen memory or Screenpipe (its local API, port 3030). Agent: Ask Murmur or Hermes Agent
+- [x] Memory: our screen memory or Screenpipe (its local API, port 3030, with its key). Ask, the agent, "open that
+  page" and the Timeline read from Screenpipe; Murmur's own recording pauses so nothing is captured twice. Read-only.
+- Agent: Ask Murmur or Hermes Agent
 - Each model gets one job and a small context, so small models stay smart and 8 GB of graphics memory is enough
   (higher is optional). Big models on 8 GB: mixture-of-experts with the experts in normal RAM, not per-second swapping
 - Murmur talks back (Windows voices first, a better local voice later)

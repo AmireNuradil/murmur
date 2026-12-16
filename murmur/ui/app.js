@@ -45,7 +45,7 @@ async function refreshState() {
   const n = (S.added || []).length;
   $("#editionLbl").textContent = n ? `${n} module${n > 1 ? "s" : ""} added` : "Empty: add modules";
   const need = { history: "dictation", words: "dictation", timeline: "screen_text", agent: "ask" };
-  const needAny = { models: ["editor", "ask"] };
+  const needAny = { models: ["editor", "ask", "screen_text"] };
   document.querySelectorAll("#nav button").forEach(b => {
     const id = need[b.dataset.page], any = needAny[b.dataset.page];
     b.parentElement.hidden = (!!id && !(S.added || []).includes(id)) || (!!any && !any.some(x => (S.added || []).includes(x)));
@@ -320,7 +320,9 @@ async function models(main) {
         </div>
         <div class="row end"><button class="primary save">Save</button></div>
       </section>` : `<section><h2>${esc(J.title)}</h2><p class="faint">Not in your Murmur. Add it in Modules first.</p></section>`).join("")}
+      <div id="memSlot"></div>
     </div></div>`;
+  if (has("screen_text")) memorySlot($("#memSlot"));
   main.querySelectorAll("section.src").forEach(sec => {
     const job = sec.dataset.job; let kind = R.jobs[job].spec.kind;
     const $s = q => sec.querySelector(q), status = (t, bad) => { $s(".status").textContent = t; $s(".status").classList.toggle("bad", !!bad); };
@@ -365,6 +367,52 @@ async function models(main) {
   });
 }
 
+/* the Memory slot (on the Models page): Murmur's own screen memory, or Screenpipe */
+async function memorySlot(box) {
+  const R = await api("memory/source");
+  let kind = R.spec.kind || "builtin";
+  box.innerHTML = `<section class="src"><h2>Memory</h2>
+      <p class="faint">Now: ${kind === "screenpipe" ? `Screenpipe at ${esc(R.spec.url || R.default_url)}` : "Murmur's own screen memory"}</p>
+      <div class="seg" role="group" aria-label="Memory"><button data-mk="builtin">Murmur's own</button><button data-mk="screenpipe">Screenpipe</button></div>
+      <div class="srcform" id="spForm">
+        <p class="faint">Already running Screenpipe (screenpi.pe)? Murmur can read from it
+          instead of recording a second copy. Ask Murmur, the agent and the Timeline then search Screenpipe, and Murmur's own
+          recording pauses. Murmur only reads: it never changes anything in Screenpipe.</p>
+        <div class="r"><div><span>Address</span><small>Screenpipe's local address</small></div>
+          <input type="text" class="url" id="spUrl" value="${esc(R.spec.url || R.default_url)}" spellcheck="false" aria-label="Screenpipe address"></div>
+        <div class="r"><div><span>Key</span><small>Run <code>screenpipe auth token</code> and paste what it shows. Stays on this PC.</small></div>
+          <input type="password" class="key" id="spKey" value="${esc(R.spec.key || "")}" autocomplete="off" aria-label="Screenpipe key"></div>
+        <div class="row"><button class="ghost" id="spTest">Connect</button></div>
+        <p class="status faint" id="spStatus" aria-live="polite"></p>
+      </div>
+      <div class="row end"><button class="primary" id="spSave">Save</button></div></section>`;
+  const status = (t, bad) => { $("#spStatus").textContent = t; $("#spStatus").classList.toggle("bad", !!bad); };
+  const paint = () => {
+    box.querySelectorAll("[data-mk]").forEach(b => b.setAttribute("aria-pressed", b.dataset.mk === kind));
+    $("#spForm").hidden = kind !== "screenpipe";
+  };
+  paint();
+  box.querySelectorAll("[data-mk]").forEach(b => b.onclick = () => { kind = b.dataset.mk; status(""); paint(); });
+  const spec = () => ({ url: $("#spUrl").value.trim(), key: $("#spKey").value });
+  $("#spTest").onclick = async () => {
+    status("Connecting…");
+    const r = await api("memory/source/test", spec());
+    status(r.ok ? r.note : r.error, !r.ok);
+  };
+  $("#spSave").onclick = async () => {
+    if (kind === "screenpipe") {
+      const r = await api("memory/source/test", spec());
+      if (!r.ok) return status(r.error, true);
+      if (R.builtin_on && !await confirmBox("Use Screenpipe as your memory?",
+          "Murmur's own screen recording pauses while Screenpipe is used, so nothing is recorded twice. What Murmur already remembered stays and comes back if you switch back.",
+          "Use Screenpipe")) return;
+    }
+    const r = await api("memory/source/set", { kind, ...spec() });
+    if (r.error) return status(r.error, true);
+    toast(kind === "screenpipe" ? "Murmur now reads from Screenpipe" : "Back to Murmur's own memory"); go("models");
+  };
+}
+
 /* ------------------------------------------------------------------ timeline (replaces the Memory page) */
 const TL = { day: null, items: [], i: -1, cache: new Map(), days: [] };
 const hhmm = ts => new Date(ts * 1000).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
@@ -374,14 +422,14 @@ async function timeline(main, at) {
   const paused = M0.paused_until * 1000 > Date.now();
   const day = at ? isoDay(new Date(at * 1000)) : (TL.day || isoDay(new Date()));
   main.innerHTML = `<div class="page wide"><header class="tl-head"><div><h1>Timeline</h1>
-      <p class="mute">${M0.on ? `${M0.stats.entries.toLocaleString()} moments of text${M0.stats.frames ? ` and ${M0.stats.frames.toLocaleString()} screenshots` : ""}, ${M0.stats.mb} MB, only on this PC.` : "Screen memory isn't added. Add it in Modules to fill your Timeline."}${paused ? " Paused for now." : ""}</p></div>
-      <div class="row"><button class="ghost" id="pause">${paused ? "Resume" : "Pause for 1 hour"}</button><button class="ghost danger" id="forget">Delete everything</button></div></header>
+      <p class="mute">${M0.source === "screenpipe" ? `Reading from Screenpipe at ${esc(M0.url)}. Pause or delete in Screenpipe itself.` : M0.on ? `${M0.stats.entries.toLocaleString()} moments of text${M0.stats.frames ? ` and ${M0.stats.frames.toLocaleString()} screenshots` : ""}, ${M0.stats.mb} MB, only on this PC.` : "Screen memory isn't added. Add it in Modules to fill your Timeline."}${paused ? " Paused for now." : ""}</p></div>
+      <div class="row" ${M0.source === "screenpipe" ? "hidden" : ""}><button class="ghost" id="pause">${paused ? "Resume" : "Pause for 1 hour"}</button><button class="ghost danger" id="forget">Delete everything</button></div></header>
     <div class="tl-search"><input type="search" id="tq" placeholder="Search everything you saw and heard (names, words, links)" aria-label="Search your memory"><div class="tl-hits" id="hits" hidden></div></div>
     <div class="tl-day"><button class="ghost small" id="prev" aria-label="Previous day">‹</button><strong id="dayLbl"></strong><button class="ghost small" id="next" aria-label="Next day">›</button></div>
     <div class="viewer" id="viewer"><p class="empty">Loading…</p></div>
     <div class="tl-info"><div id="info" class="mute"></div>
       <div class="row"><button class="ghost small" id="copy">Copy text</button><button class="ghost small" id="showText">Show text</button>
-        <button class="ghost small danger" id="delHour">Delete this hour</button><button class="ghost small danger" id="delDay">Delete this day</button></div></div>
+        <span ${M0.source === "screenpipe" ? "hidden" : ""}><button class="ghost small danger" id="delHour">Delete this hour</button> <button class="ghost small danger" id="delDay">Delete this day</button></span></div></div>
     <pre class="tl-text" id="tltext" hidden></pre>
     <div class="strip" id="strip" tabindex="0" role="slider" aria-label="Scroll through the day (arrow keys)"></div>
     <div class="legend" id="legend"></div></div>`;
@@ -456,7 +504,7 @@ async function show(k) {
   let f = TL.cache.get(it.id);
   if (!f) { f = await api("frame?id=" + it.id); TL.cache.set(it.id, f); if (TL.cache.size > 60) TL.cache.delete(TL.cache.keys().next().value); }
   if (TL.i !== k) return;                     // moved on while loading
-  v.innerHTML = f.jpg ? `<img alt="Screenshot of ${esc(it.app)} at ${hhmm(it.ts)}" src="data:image/jpeg;base64,${f.jpg}">` : `<p class="empty">This screenshot was deleted.</p>`;
+  v.innerHTML = f.jpg ? `<img alt="Screenshot of ${esc(it.app)} at ${hhmm(it.ts)}" src="data:${f.mime || "image/jpeg"};base64,${f.jpg}">` : `<p class="empty">This screenshot was deleted.</p>`;
 }
 async function itemText(it) { if (!it) return ""; if (it.kind === "text") return it.text; const f = TL.cache.get(it.id) || await api("frame?id=" + it.id); return f.text || ""; }
 function stepDay(dir) {

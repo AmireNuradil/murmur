@@ -290,6 +290,11 @@ class Asker:
     def model(self):
         return self.cfg.get("ask_model", "qwen3.5:9b-q4_K_M")
 
+    def mem(self):
+        """The memory to read: Screenpipe if you chose it, Murmur's own if it is on, else None."""
+        from .screenpipe import reader
+        return reader(self.cfg, self.memory)
+
     def ready(self):
         from . import sources
         if sources.external(self.cfg, "ask"):
@@ -514,8 +519,8 @@ class Asker:
             return said(re.sub(r"^https://(www\.)?", "", site))
         remembered = re.search(r"(?i)\b(?:page|link|site|article|video|tab|that|from|i saw|i was|i read|recipe)\b|"
                                r"(?:страниц|ссылк|сайт|стать|видео|которую|который|утром|вчера|рецепт)", target)
-        if remembered and self.cfg.get("screen_memory"):
-            hit = actions.find_remembered_link(target, self.memory, keywords, time_window) or self._guess_link(target)
+        if remembered and self.mem():
+            hit = actions.find_remembered_link(target, self.mem(), keywords, time_window) or self._guess_link(target)
             if hit:
                 actions.open_target(hit["url"])
                 return {"text": ("Открываю: " if ru else "Opening: ") + hit["title"][:80] + "\n" + hit["url"],
@@ -526,7 +531,7 @@ class Asker:
             return said(os.path.splitext(os.path.basename(app))[0] if os.path.isabs(app) else target)
         if remembered:
             return ("Не нашёл эту страницу в памяти экрана." if ru else "I couldn't find that page in your screen memory.") + \
-                ("" if self.cfg.get("screen_memory") else (" (Память экрана выключена.)" if ru else " (Screen memory is off.)"))
+                ("" if self.mem() else (" (Память экрана выключена.)" if ru else " (Screen memory is off.)"))
         return None
 
     def _guess_link(self, target):
@@ -534,7 +539,7 @@ class Asker:
         pages seen in the asked period (or the last 3 days). Opening is harmless; the card shows which page."""
         since, until, _ = time_window(target)
         pages, seen = [], set()
-        for r in self.memory.recent(minutes=(time.time() - (since or time.time() - 3 * 86400)) / 60, limit=2000):
+        for r in self.mem().recent(minutes=(time.time() - (since or time.time() - 3 * 86400)) / 60, limit=2000):
             mt = re.match(r"URL: (https?://\S+)", r["text"])
             if not mt or (until and r["ts"] > until) or mt.group(1) in seen:
                 continue
@@ -621,7 +626,7 @@ class Asker:
         if not self.ready():
             return (f"Ask mode needs the model {self.model} in your Ollama "
                     f"(or set ask_model in data/config.json to one you have).")
-        ctx = build_context(question, self.memory if self.cfg.get("screen_memory") else None, window)
+        ctx = build_context(question, self.mem(), window)
         now = datetime.datetime.now().strftime("%A %d %B %Y, %H:%M")
         user = (ctx + "\n\n" if ctx else "(Screen memory is off or empty.)\n\n") + f"NOW: {now}\nQUESTION: {question}"
         users_on_gpu = self.llm.user_models_on_gpu()
