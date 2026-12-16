@@ -5,7 +5,7 @@
   "Murmur, create a skill called morning: open Gmail, calendar and the weather"
 -> a card lists the steps it understood; nothing is saved until you press Save.
 Then "Murmur, study mode" (or "Мурмур, игровой режим") runs the steps.
-"Murmur, delete the skill study mode" / Hub > Skills to remove one.
+"Murmur, delete the skill study mode" / the Agent page to remove one.
 
 Steps are only things Murmur already does safely: open a site / app / folder, web search, timer or
 reminder, media and volume keys. Skills are never downloaded or shared; data/agent/skills.json.

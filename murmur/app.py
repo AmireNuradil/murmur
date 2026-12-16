@@ -46,7 +46,6 @@ class Controller:
         from .cleanup import Cleaner, LLM
         from .history import History
         from .hotkeys import HotkeyEngine
-        from .hub import Hub
         from .mouse import MouseButtons
         from .overlay import Overlay
         from .popup import Popup
@@ -80,7 +79,6 @@ class Controller:
         self.asker = Asker(cfg, self.llm, self.memory, self.reminders)
         from .voice import Voice
         self.voice = Voice(cfg)                # voice replies (off unless you turn them on)
-        self.hub = Hub(self)
         self.mouse = MouseButtons(self.hotkeys.mouse_events)
         self.jobs = queue.Queue()
         self.model_ready = threading.Event()
@@ -638,7 +636,6 @@ class Controller:
 
         menu = pystray.Menu(
             pystray.MenuItem("Open Murmur", lambda i, it: ctl.open_app(), default=True),
-            pystray.MenuItem("Classic settings", lambda i, it: ctl.ui(ctl.hub.show)),
             pystray.MenuItem("Prompt mode (white)", lambda i, it: ctl.toggle_mode("prompt"), radio=True,
                              checked=lambda it: ctl.cfg.get("dictation_mode", "prompt") == "prompt"),
             pystray.MenuItem("Everyday mode (blue)", lambda i, it: ctl.toggle_mode("everyday"), radio=True,
@@ -699,12 +696,6 @@ class Controller:
             apply_edition(self.cfg, name)
             self.overlay.flash("Murmur Full" if name == "full" else "Murmur Light", 2)
             log.info("Edition: %s", name)
-            if getattr(self.hub, "win", None) is not None:
-                try:
-                    self.hub.win.destroy()
-                    self.hub.win = None
-                except Exception:
-                    pass
         self.ui(go)
 
     def _reminder_due(self, text):
@@ -775,8 +766,8 @@ def main():
     root.withdraw()
     ctl = Controller(root, cfg)
     ctl.start()
-    if "--hub" in sys.argv:
-        root.after(500, ctl.hub.show)
+    if "--hub" in sys.argv:                     # old shortcut: open the app window instead
+        root.after(500, ctl.open_app)
     if cfg.get("first_run_done") is False or (cfg.get("first_run_done") is None and not ctl.history.all()):
         root.after(1500, ctl.open_app)          # first start: the welcome window
     log.info("Murmur started")

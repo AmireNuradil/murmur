@@ -9,7 +9,6 @@ import collections
 import ctypes
 import math
 import os
-import random
 import time
 from ctypes import wintypes
 

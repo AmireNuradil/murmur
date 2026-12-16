@@ -53,7 +53,7 @@ to make Prompt mode understand what "this", "that error", "the function above" r
 - **Store text only** in a local SQLite full-text index, encrypted with Windows DPAPI (your user account only).
 - Privacy controls: off by default; excluded apps (password managers, banking, incognito/private windows),
   password fields never read; pause hotkey; tray shows "remembering"; auto-delete after 14 days (setting).
-- Search: in the Hub, and by voice: *"what was that link I saw this morning?"*
+- Search: on the Timeline page, and by voice: *"what was that link I saw this morning?"*
 - Budget: < 2% CPU average, < 150 MB RAM, 0 VRAM, < 50 MB disk per day.
 
 ### Phase 3 - Voice agent (light)
@@ -67,7 +67,7 @@ to make Prompt mode understand what "this", "that error", "the function above" r
 - Budget: 0 at idle; while answering it borrows the GPU like today's editor.
 
 ### Full edition, first switch: reading apps that hide their text
-**Status: done (2026-12-15), off by default (Hub > Memory).** Windows' own OCR reads the window's pixels when an
+**Status: done (2026-12-15), off by default (Modules: Read every app).** Windows' own OCR reads the window's pixels when an
 app exposes no text (Claude app, WhatsApp, images): screen memory, dictation spelling hints and Ask replies.
 The screenshot lives only for the OCR call (in the encrypted memory folder) and is deleted at once.
 Measured: ~50-120 ms and ~0.25 s CPU per read (0.035% CPU on average at one read per 45 s), helper 110 MB
@@ -75,7 +75,7 @@ RAM, stopped after 3 idle minutes; full-screen windows (games, video) are skippe
 accessibility slowly (WhatsApp: 2.4 s) are read by OCR instead, or only every 3 minutes when OCR is off.
 
 ### Full edition: screenshots, Timeline, audio memory, edition switch
-**Status: done (2026-12-15).** One switch (Hub > Home, tray > Edition) turns Light into Full, with a confirmation.
+**Status: done (2026-12-15).** One switch (tray > Edition) turns Light into Full, with a confirmation.
 - Screenshots of the monitor you're on when it changes (48x27 difference check), every 5 s at most, backing off to
   30 s while frames bring no new text (videos); OCR text goes to the same search; JPEG q60 1600 px (~180 KB);
   7 days / 5 GB cap; skipped when idle, for excluded/private windows and full-screen games.
@@ -86,7 +86,7 @@ accessibility slowly (WhatsApp: 2.4 s) are read by OCR instead, or only every 3 
 - Measured: capture 0.27 s CPU per screenshot; loop idle cost ~1% of one core; OCR helper 110 MB while in use.
 
 ### Full edition, second switch: the agent
-**Status: done (2026-12-15), off by default (Hub > Settings > Agent).** Requests the fixed commands don't cover go to
+**Status: done (2026-12-15), off by default (Modules: Agent).** Requests the fixed commands don't cover go to
 the local model (qwen3.5:9b, tool calling) with 13 safe tools: search_memory, read_screen, open, web_search,
 set_timer, list_reminders, media, find_files, open_file (only files its own search found), list_skills, run_skill,
 system_status, write_text (shown on the card, inserted only on click). No delete / send / type tools.
@@ -108,9 +108,9 @@ that aren't installed. Idle CPU 3.5% -> 0.8% of one core.
 - History review: replay each dictation, see what was heard vs typed (removed/added words, meaning kept %).
 
 ### Phase 4 - Learning
-**Status: done (2026-12-14), explicit only: "Murmur, remember that ..." / "Murmur, forget ...", Hub > About me. A guessed note is only deleted after you click Forget.**
+**Status: done (2026-12-14), explicit only: "Murmur, remember that ..." / "Murmur, forget ...", Agent page > About me. A guessed note is only deleted after you click Forget.**
 - Skills: done as voice-taught shortcuts (you say the steps, you press Save). Nothing self-installs.
-- Done: Hub > Dictionary suggests names and terms you dictate often (one click to add, right-click to hide).
+- Done: the Words page suggests names and terms you dictate often (one click to add, right-click to hide).
 - Later: after a session the agent proposes what to remember ("you call Counter-Strike 2 'CS2'", "you want short answers");
   you approve before it is saved. Same for new skills. Nothing self-installs from the internet.
 

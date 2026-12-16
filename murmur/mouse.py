@@ -15,7 +15,6 @@ import sys
 import time
 import ctypes
 import logging
-import queue
 import threading
 from ctypes import wintypes
 

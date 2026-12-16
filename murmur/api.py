@@ -570,8 +570,6 @@ class Api:
             os.startfile(DATA)
         elif name == "mode":
             c.toggle_mode()
-        elif name == "classic":
-            c.ui(c.hub.show)
         elif name == "first_run_done":
             c.cfg.update(first_run_done=True)
         else:

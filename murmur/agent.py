@@ -4,7 +4,7 @@
 "Murmur, what did Alice ask me today? reply to her that I'm in"
 "Murmur, how much battery do I have, and pause the music"
 
-Off by default (Hub > Settings > "Agent: chain actions"). The model only gets SAFE tools: opening things,
+Off by default (Modules: Agent). The model only gets SAFE tools: opening things,
 searching, timers, music/volume, finding files by name, reading the screen and screen memory, running your
 skills. It cannot delete anything, send messages or type: text it writes goes on the card, and only goes
 into an app when you press Insert. Files can only be opened if a file search in this same request found them.

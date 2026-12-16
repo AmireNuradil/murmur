@@ -632,11 +632,14 @@ async function settings(main) {
       ${row("llm_model", "Cleanup model", "The light one uses a third of the graphics memory and is a little less exact", sel("llm_model", [["murmur-editor-v3-15b", "Standard (1.7 GB)"], ["murmur-editor-s05v4-soup-taught", "Light (0.55 GB)"]]))}
       ${row("polish", "How much it rewrites", "Smart understands what you meant; Only the basics fixes punctuation and filler words", sel("polish", [["smart", "Smart"], ["light", "Only the basics"]]))}
       ${row("keep_audio", "Keep recordings of your dictations", "For playing them back in History, 7 days")}
+      ${row("remove_fillers", "Remove “um” and “uh”", "Even when AI cleanup is off")}
+      ${row("keep_history", "Keep a history of your dictations", "Off: nothing you say is saved, and History stays empty")}
       ${row("history_days", "Keep the text of your dictations for", "Then only the numbers stay, for your stats", sel("history_days", [[1, "1 day"], [7, "7 days"], [30, "30 days"], [90, "90 days"]]))}
     </div></section>` : ""}
     <section><h2>Memory</h2><div class="rows">
       ${row("memory_days", "Keep remembered text for", "", sel("memory_days", [[7, "7 days"], [14, "14 days"], [30, "30 days"], [90, "90 days"]]))}
       ${row("frames_days", "Keep screenshots for", "Only with Screenshots and Timeline", sel("frames_days", [[3, "3 days"], [7, "7 days"], [14, "14 days"], [30, "30 days"]]))}
+      ${row("frames_max_gb", "Disk space for screenshots", "The oldest go first when it's full", sel("frames_max_gb", [[1, "1 GB"], [5, "5 GB"], [20, "20 GB"]]))}
     </div></section>
     <section><h2>Windows</h2><div class="rows">
       ${row("start_with_windows", "Start Murmur when Windows starts", "", sw("start_with_windows", O.startup, "Start with Windows"))}
@@ -646,9 +649,9 @@ async function settings(main) {
       ${row("device", "Run it on", "", sel("device", [["auto", "Graphics card if possible"], ["cuda", "Graphics card"], ["cpu", "Processor"]]))}
     </div></section>` : ""}
     <section><h2>Your data</h2><div class="row"><button class="ghost" id="data">Open the data folder</button>
-      <button class="ghost" id="setupAgain">Run the first-time setup again</button><button class="ghost" id="classic">Classic settings</button></div></section>
+      <button class="ghost" id="setupAgain">Run the first-time setup again</button></div></section>
   </div></div>`;
-  const NUM = ["memory_days", "frames_days", "mic_keep_warm_seconds", "history_days"];
+  const NUM = ["memory_days", "frames_days", "mic_keep_warm_seconds", "history_days", "frames_max_gb"];
   main.querySelectorAll("[data-set]").forEach(el => el.addEventListener("change", async () => {
     const k = el.dataset.set; let v = el.type === "checkbox" ? el.checked : el.value;
     if (NUM.includes(k)) v = Number(v);
@@ -668,7 +671,6 @@ async function settings(main) {
   });
   $("#data").onclick = () => api("action", { name: "open_data" });
   $("#setupAgain").onclick = () => firstRun();
-  $("#classic").onclick = () => api("action", { name: "classic" });
 }
 
 /* ------------------------------------------------------------------ type to Murmur (on Home) */

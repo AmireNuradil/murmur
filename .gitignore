@@ -30,3 +30,6 @@ train/quiet.txt
 
 # installer builds
 build/
+
+# output of a self-check run
+selftest.json

@@ -23,7 +23,7 @@ yet, so Windows may say "Windows protected your PC": click **More info**, then *
    ```powershell
    .\install_editor.ps1
    ```
-   Lighter (0.55 GB of VRAM instead of 1.66 GB, slightly less accurate): `.\install_editor.ps1 murmur-editor-s05v4-soup-taught`, then pick it in Hub → Settings.
+   Lighter (0.55 GB of VRAM instead of 1.66 GB, slightly less accurate): `.\install_editor.ps1 murmur-editor-s05v4-soup-taught`, then pick it in Settings → Cleanup.
 
 ## Start it
 
@@ -67,11 +67,11 @@ encrypted memory folder; it skips password managers, private windows, sign-in pa
 Measured: ~0.27 s of CPU per screenshot (grab 30 ms, OCR 200 ms, JPEG 30 ms, ~180 KB at 1080p), only when the
 screen changes, every 5 s at most and every 30 s for videos; nothing while you're away.
 
-**Timeline**: tray → Screen memory → Timeline, Hub → Memory, or say *"Murmur, show my timeline"* /
+**Timeline**: tray → Screen memory → Timeline, the Timeline page, or say *"Murmur, show my timeline"* /
 *"Murmur, what was I doing at 3 pm"* / *"что я делал вчера в 7 вечера"*. Drag on the coloured strip (one colour per
 app), ← → to step, Ctrl+F to search; delete any hour or day.
 
-**Audio memory** (off; Hub → Memory): listens to what the PC *plays* (never the microphone), transcribes speech in
+**Audio memory** (off; add it in Modules): listens to what the PC *plays* (never the microphone), transcribes speech in
 the background with the dictation model (never during a dictation, never while your own models use the GPU),
 and keeps only the text: *"Murmur, what did the teacher say about the test?"*. 12 s of a lesson takes ~0.7 s.
 
@@ -92,14 +92,14 @@ A sentence that merely starts with the word ("Murmur is great") is still typed.
 | *"Murmur, google how to center a div"* | Web search |
 | *"Murmur, reply that I'll be 10 minutes late"* | Writes the reply from the chat on screen; press **Insert** to put it in |
 | *"Murmur, write an email to Mr. Smith asking for two more days"* / *"translate this to English"* | Writes the draft |
-| *"Murmur, remember that I call Counter-Strike 2 just CS2"* / *"Murmur, forget …"* | Notes about you (Hub → About me) |
+| *"Murmur, remember that I call Counter-Strike 2 just CS2"* / *"Murmur, forget …"* | Notes about you (Agent page → About me) |
 | *"Murmur, pause the music"* / *"next song"* / *"volume 30"* / *"сделай громче"* | Media and volume keys (Spotify, YouTube, any player) |
 | *"Murmur, find my physics homework"* / *"найди презентацию по истории"* | Files by name in your Desktop/Documents/Downloads/OneDrive → **Open** / **Show in folder** |
 | *"Murmur, open YouTube and Telegram and set a timer for 10 minutes"* | Several steps at once |
-| *"Murmur, when I say study mode, open Notion and YouTube and set a timer for 25 minutes"* | Teaches a **skill**: the card lists the steps, **Save** keeps it. Then *"Murmur, study mode"* runs it (Hub → Skills) |
+| *"Murmur, when I say study mode, open Notion and YouTube and set a timer for 25 minutes"* | Teaches a **skill**: the card lists the steps, **Save** keeps it. Then *"Murmur, study mode"* runs it (Agent page → Skills) |
 | *"Murmur, remind me in 10 minutes to call mom"* / *"напомни в 7 вечера позвонить Борису"* / *"set a timer for 5 minutes"* | A card at that time (stays until **Done**, no sound). *"what reminders do I have"*, *"cancel the last reminder"* |
 
-**Agent (Full, off by default: Hub → Settings).** Requests Murmur doesn't know go to your model with Murmur's safe tools,
+**Agent (off by default: add it in Modules).** Requests Murmur doesn't know go to your model with Murmur's safe tools,
 chained as needed: *"open my physics homework and set a timer for 40 minutes"*, *"what did Alice ask me? and next song"*,
 *"how much battery do I have, and pause the music"*. It can open, search, set timers, control music, find files by
 name, read the screen and screen memory, and run your skills. It can't delete, send or type anything by itself:
@@ -108,11 +108,11 @@ text it writes waits on the card for **Insert**, and it can only open files its 
 It uses your own `qwen3.5:9b` from Ollama, hard-linked into Murmur's private model folder (no download, no extra disk),
 loaded only when you ask and unloaded 30 s later. Change it with `ask_model` in `data/config.json`.
 
-## Screen memory (off until you turn it on: Hub → Memory)
+## Screen memory (off until you add it in Modules)
 Murmur remembers the **text** you saw, so you can search it or ask about it.
 - Only text, never screenshots kept. Read when you switch windows, and at most every 45 s while you keep working; nothing while you're away.
 - Skips password fields, incognito/private windows, sign-in and banking pages, password managers.
-- Stored only on this PC in a folder encrypted for your Windows account, deleted after 14 days. Pause or delete everything from the Hub or tray.
+- Stored only on this PC in a folder encrypted for your Windows account, deleted after 14 days. Pause or delete everything from the Timeline page or the tray.
 - Measured: 0.01% CPU, ~10 MB RAM, no GPU.
 - **Apps that hide their text** (Claude app, WhatsApp): optional, off by default. Windows' own OCR reads that window's
   pixels; the screenshot is deleted right after (~0.1 s, helper ~110 MB RAM, stopped when idle; full-screen games skipped).
@@ -148,7 +148,7 @@ is reachable from the network).
   cleanup model, memory, start with Windows, speech model. Changes apply at once
 - **First start**: build your Murmur (Recommended / Choose myself / Start empty), then, if you added Dictation: languages, try your voice (it waits for the speech download), the controls
 
-Everything is in the app now; the older settings window is still in the tray as **Classic settings**.
+Everything is in the app window: open it from the tray (**Open Murmur**).
 
 Rebuild everything: `train/make_data.py` → `train/run_v4.py <murmur folder>` (needs a CUDA GPU, ~80 min on 8 GB, plus a llama.cpp clone in `train/llama.cpp`).
 
@@ -188,7 +188,7 @@ Ollama (only if this PC has none, and only the files it needs) download when you
 - Ask mode: 0 while idle; your qwen3.5:9b only while answering (free VRAM only, unloaded after 30 s).
 
 ## Notes
-- The mouse side buttons no longer do browser Back/Forward while Murmur runs. Pause Murmur from the tray to get them back, swap them in Hub → Settings, or turn them off there.
+- The mouse side buttons no longer do browser Back/Forward while Murmur runs. Pause Murmur from the tray to get them back, swap them in Settings → Talking, or turn them off there.
 - Pasting into apps running **as Administrator** needs Murmur to also run as admin (a Windows security rule).
 - If an app refuses pasted text, set *Insert text by* to `type`.
 - Any other Ollama model works too: `$env:OLLAMA_HOST="127.0.0.1:11435"; ollama pull qwen2.5:7b`, then set it in Settings.
