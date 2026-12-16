@@ -1,7 +1,7 @@
 # Murmur roadmap: dictation + screen memory + agent
 
-Goal: one local app that **hears you** (Wispr Flow), **remembers what you saw** (Screenpipe) and **acts for you**
-(Hermes Agent), while staying light enough to run all day next to games and your own models on an 8 GB GPU.
+Goal: one local app that **hears you** (dictation), **remembers what you saw** (screen memory) and **acts for you**
+(an agent), while staying light enough to run all day next to games and your own models on an 8 GB GPU.
 
 ## Two editions, one app
 
@@ -9,8 +9,8 @@ Goal: one local app that **hears you** (Wispr Flow), **remembers what you saw** 
 |---|---|---|
 | For | everyone: light, private, local | power users who want everything |
 | Dictation | Prompt/Everyday + context from the focused window's text | + context from screenshots/OCR of the whole screen |
-| Memory | text of what you saw, event-driven, encrypted, opt-in | full Screenpipe: screenshots every few seconds, OCR, audio, longer history |
-| Agent | Ask mode, local model loaded on demand, confirmed actions | full Hermes: always-ready agent, any API model, more tools, self-learned skills |
+| Memory | text of what you saw, event-driven, encrypted, opt-in | full memory: screenshots every few seconds, OCR, audio, longer history |
+| Agent | Ask mode, local model loaded on demand, confirmed actions | full agent: always-ready, any API model, more tools, self-learned skills |
 | Budget | < 2% CPU, < 150 MB RAM idle, 0 VRAM idle | as heavy as you allow |
 
 Full is the same code with heavier switches (capture level, model, tools), so every Light feature carries over.
@@ -18,12 +18,13 @@ Full still keeps the privacy basics (local storage, encryption, exclusions), but
 
 ## What people want (and what made them quit)
 
-| Product | Loved for | Complaints that made people leave |
+What people say about the kinds of apps Murmur combines (in general, not about any one product):
+
+| Kind of app | Loved for | Why people leave |
 |---|---|---|
-| Wispr Flow | accuracy, "just talk", AI cleanup | Windows unreliability, high CPU/RAM, took over startup, **screenshots of your active window every few seconds sent for "context"** (viral backlash, public apology), subscription |
-| Screenpipe | searchable history of everything you saw, local, "pipes" plugins | CPU use (5-10%) and 0.5-3 GB RAM all day, privacy depends on users setting exclusions, some AI paths go to the cloud |
-| Hermes Agent | remembers you (MEMORY.md / USER.md), learns reusable skills, works with any model | skills from others are a security risk, needs a capable model |
-| Microsoft Recall | find anything you saw | screenshots every 5 s = "keylogger" backlash; had to become opt-in |
+| Cloud dictation | accuracy, "just talk", AI cleanup | sends your voice and sometimes your screen to a server, subscription, heavy on RAM |
+| Screen-recording memory | search everything you saw | CPU and RAM all day, privacy depends on settings, some features go to the cloud |
+| AI agents | remember you, learn reusable skills, any model | skills from strangers are a security risk, need a big model |
 
 Lessons:
 1. **Privacy is the product.** Every competitor got burned by capturing too much or sending it out. Murmur already
@@ -44,7 +45,7 @@ to make Prompt mode understand what "this", "that error", "the function above" r
 - No screenshots, nothing stored, nothing sent. Only the focused window, only at the moment you dictate.
 - Budget: +0 RAM at idle, < 30 ms per dictation.
 
-### Phase 2 - Screen memory ("Screenpipe-lite")
+### Phase 2 - Screen memory (light)
 **Status: done (2026-12-14). Measured 0.01% CPU, +10 MB RAM.**
 - **Event-driven capture**: on app/window switch, focus change and after a pause in typing/scrolling - not every
   few seconds. Text through UI Automation first (exact, cheap); Windows' built-in OCR only when an app exposes no
@@ -55,7 +56,7 @@ to make Prompt mode understand what "this", "that error", "the function above" r
 - Search: in the Hub, and by voice: *"what was that link I saw this morning?"*
 - Budget: < 2% CPU average, < 150 MB RAM, 0 VRAM, < 50 MB disk per day.
 
-### Phase 3 - Voice agent ("Hermes-lite")
+### Phase 3 - Voice agent (light)
 **Status: done (2026-12-14), read-only. Say "Murmur, ..." to ask.**
 - A third mode next to Prompt/Everyday: **Ask** (own hotkey). You speak a request; the agent answers or acts.
 - Context: Phase 2 memory + `memory/USER.md` (your preferences) + `memory/skills/*.md` (procedures it learned).
@@ -106,7 +107,7 @@ that aren't installed. Idle CPU 3.5% -> 0.8% of one core.
   shown on the card; it only goes into the app when you press Insert.
 - History review: replay each dictation, see what was heard vs typed (removed/added words, meaning kept %).
 
-### Phase 4 - Learning (Hermes-style)
+### Phase 4 - Learning
 **Status: done (2026-12-14), explicit only: "Murmur, remember that ..." / "Murmur, forget ...", Hub > About me. A guessed note is only deleted after you click Forget.**
 - Skills: done as voice-taught shortcuts (you say the steps, you press Save). Nothing self-installs.
 - Done: Hub > Dictionary suggests names and terms you dictate often (one click to add, right-click to hide).
@@ -144,20 +145,18 @@ One app, every job is a slot you fill with whatever you want; the built-in choic
 - [x] Sources for the Cleanup and Ask/agent slots: built-in, Ollama at any address (your own GPU PC by IP), any
   OpenAI-style server (LM Studio, llama.cpp, vLLM, a company's server). App page: Models. Warns before sending
   anything off this PC, louder for the internet; agent tool calls work in both formats
-- [x] Memory: our screen memory or Screenpipe (its local API, port 3030, with its key). Ask, the agent, "open that
-  page" and the Timeline read from Screenpipe; Murmur's own recording pauses so nothing is captured twice. Read-only.
-- Agent: Ask Murmur or Hermes Agent
+- Memory and Agent slots: Murmur's own, or another app through an extension you choose to install. Murmur itself
+  ships no connectors to other companies' apps and doesn't use their names (their terms can forbid it)
 - Each model gets one job and a small context, so small models stay smart and 8 GB of graphics memory is enough
   (higher is optional). Big models on 8 GB: mixture-of-experts with the experts in normal RAM, not per-second swapping
 - Murmur talks back (Windows voices first, a better local voice later)
 - Extensions anyone can write and share on GitHub, each declaring what it touches (screen, mic, files,
   internet, acting on the PC). Checked ones install normally; unchecked ones need you to accept full
   responsibility after seeing exactly what they can access
-- Wispr Flow is closed (no plug-in point), so Murmur's own dictation stands in for it
 
 ## Later: growth (do with newer models, not now)
 - Murmur's own X account, posting every day; build fans
-- Story idea for posts and videos: an ordinary person who accidentally gets into vibe coding. Uses Screenpipe
+- Story idea for posts and videos: an ordinary person who accidentally gets into vibe coding. Uses a screen-recording app
   to recall their day, wants to add something but can't; stumbles on Murmur, simple as anything, downloads it,
   it just appears on their PC and nobody else can get at their data
 - Think about protecting the project once it's popular (licence and name), so a copy can't simply be sold

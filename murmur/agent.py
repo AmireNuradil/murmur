@@ -1,4 +1,4 @@
-"""Full edition: an agent that chains Murmur's own tools with your local model (Hermes-style, but local and small).
+"""Full edition: an agent that chains Murmur's own tools with your local model (local and small).
 
 "Murmur, open my physics homework and set a timer for 40 minutes"
 "Murmur, what did Alice ask me today? reply to her that I'm in"
@@ -80,15 +80,14 @@ class Agent:
 
         def search_memory(query="", hours=None):
             st["info"] = True
-            mem = a.mem()
-            if mem is None:
+            if not a.cfg.get("screen_memory") or a.memory is None:
                 return "Screen memory is off."
             since = time.time() - float(hours) * 3600 if hours else None
             from .ask import translit
             words = re.findall(r"\w+", query)
             words += [translit(w)[:max(3, len(translit(w)) - 1)] for w in words if re.search(r"[а-яё]", w, re.I)]
-            hits = [h for h in mem.search(query, limit=8) if not since or h["ts"] >= since] or \
-                mem.search_any(words, since or 0.0, limit=8)
+            hits = [h for h in a.memory.search(query, limit=8) if not since or h["ts"] >= since] or \
+                a.memory.search_any(words, since or 0.0, limit=8)
             if not hits:
                 return "Nothing found."
             from .ask import _fmt_time
@@ -206,7 +205,7 @@ class Agent:
             return f"The agent needs the model {a.model} in your Ollama (or set ask_model in data/config.json)."
         self.state = {"done": [], "files": set(), "draft": None, "info": False}
         tools = self._tools(whole_window)
-        ctx = build_context(question, a.mem(), window, budget=5000)
+        ctx = build_context(question, a.memory if a.cfg.get("screen_memory") else None, window, budget=5000)
         now = datetime.datetime.now().strftime("%A %d %B %Y, %H:%M")
         messages = [{"role": "system", "content": AGENT_SYSTEM},
                     {"role": "user", "content": (ctx + "\n\n" if ctx else "") + f"NOW: {now}\nREQUEST: {question}\n"

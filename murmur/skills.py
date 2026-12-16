@@ -1,4 +1,4 @@
-"""Skills: your own voice shortcuts, taught by voice (Hermes-style "learned skills", but only what you say).
+"""Skills: your own voice shortcuts, taught by voice (learned skills, but only what you say).
 
   "Murmur, when I say study mode, open Notion and YouTube and set a timer for 25 minutes"
   "Мурмур, когда я скажу «игровой режим», открой Steam и Discord"

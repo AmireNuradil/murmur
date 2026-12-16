@@ -135,9 +135,6 @@ is reachable from the network).
 - **Models**: choose where each AI job runs. Built in (private, on this PC), Ollama on another PC by its IP (a
   bigger graphics card on your network), or any OpenAI-style server (LM Studio, llama.cpp, vLLM, a company server).
   Connect lists its models, Test asks for a reply, and Murmur warns you before anything leaves this PC
-- **Memory: Murmur's own or Screenpipe**: if you already run [Screenpipe](https://screenpi.pe), choose it on the
-  Models page (address, plus the key from `screenpipe auth token`). Ask Murmur, the agent and the Timeline then read
-  from Screenpipe, and Murmur's own screen recording pauses, so nothing is recorded twice. Murmur only reads
 - **Timeline**: your day as an app-coloured strip; click or drag through it (or use the arrow keys) to see the
   screenshot or text of any moment, search everything you saw and heard, copy the text, delete an hour or a day,
   pause or delete everything. *"Murmur, what was I doing at 3 pm?"* and the tray open it at that moment

@@ -18,7 +18,6 @@ from .config import DATA
 
 log = logging.getLogger(__name__)
 API_FILE = os.path.join(DATA, "api.json")
-PAGE_TEST = 20
 
 
 class Api:
@@ -249,66 +248,18 @@ class Api:
                           if w not in hidden]}
 
     # ------------------------------------------------------------------ memory
-    def _mem(self):
-        from .screenpipe import reader
-        return reader(self.ctl.cfg, self.ctl.memory) or self.ctl.memory
-
     def r_memory(self):
-        from .screenpipe import chosen
-        m = self._mem()
-        if chosen(self.ctl.cfg):
-            return {"stats": m.stats(), "on": True, "paused_until": 0, "source": "screenpipe", "url": m.url, "days": []}
+        m = self.ctl.memory
         try:
             st = m.stats()
         except Exception:
             st = {"entries": 0, "mb": 0, "frames": 0, "since": None}
         return {"stats": st, "on": bool(self.ctl.cfg.get("screen_memory")), "paused_until": m.paused_until,
-                "source": "builtin", "days": m.days_with_data() if st.get("entries") or st.get("frames") else []}
+                "days": m.days_with_data() if st.get("entries") or st.get("frames") else []}
 
     def r_memory_search(self, q):
-        try:
-            hits = self._mem().search(q, limit=80) if q.strip() else []
-        except Exception as e:
-            return {"hits": [], "error": f"Couldn't search: {type(e).__name__}"}
+        hits = self.ctl.memory.search(q, limit=80) if q.strip() else []
         return {"hits": hits}
-
-    # ------------------------------------------------------------------ the Memory slot: Murmur's own or Screenpipe
-    def r_memory_source(self):
-        from .screenpipe import DEFAULT_URL
-        s = dict(self.ctl.cfg.get("memory_source") or {"kind": "builtin"})
-        if s.get("key"):
-            s["key"] = "•" * 8
-        return {"spec": s, "default_url": DEFAULT_URL, "builtin_on": bool(self.ctl.cfg.get("screen_memory"))}
-
-    def _mem_spec(self, url="", key=""):
-        if key == "•" * 8:
-            key = (self.ctl.cfg.get("memory_source") or {}).get("key", "")
-        from .screenpipe import DEFAULT_URL
-        return (url or DEFAULT_URL).strip(), (key or "").strip()
-
-    def r_memory_source_test(self, url="", key="", **_):
-        from .screenpipe import ScreenpipeMemory
-        sp = ScreenpipeMemory(*self._mem_spec(url, key))
-        res = sp.health()
-        if res["ok"]:
-            try:
-                n = len(sp.query(since=time.time() - 86400, limit=PAGE_TEST))
-                res["note"] = f"Connected to Screenpipe. {n}{'+' if n >= PAGE_TEST else ''} moments from the last 24 hours."
-            except Exception:
-                res["note"] = "Connected to Screenpipe."
-        return res
-
-    def r_memory_source_set(self, kind, url="", key="", **_):
-        if kind == "builtin":
-            self.ctl.cfg.update(memory_source={"kind": "builtin"})
-            log.info("Memory: Murmur's own")
-        elif kind == "screenpipe":
-            url, key = self._mem_spec(url, key)
-            self.ctl.cfg.update(memory_source={"kind": "screenpipe", "url": url, "key": key})
-            log.info("Memory: Screenpipe (Murmur's own recording paused)")
-        else:
-            return {"error": "unknown kind"}
-        return {"ok": True}
 
     def r_memory_pause(self, minutes):
         self.ctl.memory.pause(float(minutes))
@@ -428,7 +379,7 @@ class Api:
     def r_timeline_day(self, date=None):
         import datetime as _dt
         from .timeline import app_color, day_items, nice_app
-        m = self._mem()
+        m = self.ctl.memory
         day = _dt.date.fromisoformat(date) if date else _dt.date.today()
         items = []
         for it in day_items(m, day):
@@ -438,15 +389,7 @@ class Api:
         return {"date": day.isoformat(), "items": items, "days": m.days_with_data()}
 
     def r_frame(self, id):
-        """One screenshot (base64) and its text. Only from Murmur's own screenshot folder, or from Screenpipe."""
-        from .screenpipe import chosen
-        if chosen(self.ctl.cfg):
-            sp = self._mem()
-            try:
-                data, mime = sp.frame_image(id)
-            except Exception:
-                return {"error": "deleted"}
-            return {"jpg": base64.b64encode(data).decode(), "mime": mime, "text": sp.frame_text(id)}
+        """One screenshot (JPEG, base64) and its text. Only from Murmur's own screenshot folder."""
         m = self.ctl.memory
         with m._lock:
             row = m._open().execute("SELECT path, text FROM frames WHERE id = ?", (int(id),)).fetchone()

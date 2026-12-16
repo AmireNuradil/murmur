@@ -1,9 +1,9 @@
 """Murmur's modules: one app, you choose what it does.
 
 Three pillars, each made of modules you switch on or off:
-- Voice  (the Wispr Flow part): talk instead of typing.
-- Memory (the Screenpipe part): find what you saw and heard.
-- Agent  (the Hermes part): say "Murmur, ..." and it answers or acts.
+- Voice  (dictation): talk instead of typing.
+- Memory (screen memory): find what you saw and heard.
+- Agent  (the agent): say "Murmur, ..." and it answers or acts.
 
 Each module lists what it does, what it costs (measured on an RTX 5060 laptop), what it keeps, and the
 models it needs. `recommend(hw)` picks a setup that fits the PC.

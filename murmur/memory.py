@@ -297,8 +297,6 @@ class ScreenMemory:
     # ---------------------------------------------------------------- capture
     @property
     def enabled(self):
-        if (self.cfg.get("memory_source") or {}).get("kind") == "screenpipe":
-            return False                    # Screenpipe records instead: nothing is captured twice
         return bool(self.cfg.get("screen_memory", False)) and time.time() >= self.paused_until
 
     def pause(self, minutes):
