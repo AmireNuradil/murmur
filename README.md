@@ -4,7 +4,15 @@ A local take on the "AI voice keyboard" idea: talk in **any** app and polished t
 Everything runs on your own PC (built and tested on a laptop RTX 5060, 8 GB), with **no word limits, no subscription, no cloud** and no internet needed after setup.
 Windows only. Speech: [faster-whisper](https://github.com/SYSTRAN/faster-whisper) large-v3-turbo. Rewriting: a small editor model trained for this job (see *The trained editor* below), run by [Ollama](https://ollama.com).
 
-## Install (from GitHub)
+## Download
+
+**[Download MurmurSetup-1.0.0.exe](https://github.com/AmireNuradil/murmur/releases/latest/download/MurmurSetup-1.0.0.exe)** (77 MB, Windows 10/11, 64-bit, no administrator rights)
+
+Murmur starts empty: you pick what it does, and it downloads only what that needs. The installer isn't code-signed
+yet, so Windows may say "Windows protected your PC": click **More info**, then **Run anyway**.
+[All releases](https://github.com/AmireNuradil/murmur/releases)
+
+## Install from source (for developers)
 
 1. Install [Python 3.12](https://www.python.org/downloads/) and [Ollama](https://ollama.com/download).
 2. In this folder:
