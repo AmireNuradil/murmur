@@ -379,6 +379,15 @@ class Controller:
                     prune_audio(float(self.cfg.get("audio_keep_days", 7)), float(self.cfg.get("audio_max_mb", 500)))
                 except Exception:
                     log.exception("audio prune")
+                try:
+                    n = self.history.forget_old_text(float(self.cfg.get("history_days", 7) or 0))
+                    if n:
+                        log.info("History: deleted the text of %d dictations older than %s days", n,
+                                 self.cfg.get("history_days", 7))
+                    if not self.history.protect_all():
+                        log.info("History: Windows encryption isn't available here (Windows Home?)")
+                except Exception:
+                    log.exception("history prune")
             try:
                 mins = float(self.cfg.get("whisper_idle_unload_min", 30) or 0)
                 if mins > 0 and self.stt.loaded and self.stt.device == "cuda" and not self.recorder.active \
@@ -419,6 +428,20 @@ class Controller:
         dur = len(audio) / 16000
         if dur < 0.3:
             return
+        # Safety net, step 1: the recording is saved before anything else can go wrong
+        ts0 = time.time()
+        rec = ""
+        if self.cfg.get("keep_audio", True) and self.cfg.get("keep_history", True):
+            from .history import save_audio
+            rec = save_audio(audio, ts0)
+
+        def drop_recording():                          # cancelled or silent: nothing worth keeping
+            if rec:
+                from .history import audio_path
+                try:
+                    os.remove(audio_path(rec))
+                except OSError:
+                    pass
         # context: text of the window being dictated into (spelling hints only; never stored or sent).
         # Read WHILE Whisper transcribes: slow apps (WhatsApp) or OCR then cost no extra time.
         ctx_box = {}
@@ -447,26 +470,80 @@ class Controller:
             self.ui(self.overlay.set_persistent, "Waiting for speech model…")
             self.model_ready.wait()
         t0 = time.time()
-        raw, info = self.stt.transcribe(audio, hotwords=self.cleaner.hotwords())
+        try:
+            hot = self.cleaner.hotwords()
+        except Exception:
+            log.exception("hotwords")                  # never let a word list cost a dictation
+            hot = None
+        try:
+            raw, info = self.stt.transcribe(audio, hotwords=hot)
+        except Exception:
+            log.exception("transcription failed")
+            self.sounds.play("error")
+            self.history.add(mode=job.mode, app=(job.ctx or {}).get("app", ""), duration=round(dur, 2), ts=ts0,
+                             audio=rec, failed="transcription", words=0)
+            self.ui(self.overlay.flash, "Couldn't turn that into text. The recording is kept in History."
+                    if rec else "Couldn't turn that into text.", 5)
+            return
         if ctx_thread is not None:
             ctx_thread.join(timeout=1.5)               # usually long done; never hold a dictation for it
             if "context" in ctx_box:
                 job.ctx = dict(job.ctx, context=ctx_box["context"])
         if gen != self.cancel_gen:
+            drop_recording()
             return
         if not raw.strip():
+            drop_recording()
             self.ui(self.overlay.flash, "No speech detected", 1.5)
             return
 
         entry = dict(mode=job.mode, app=(job.ctx or {}).get("app", ""), raw=raw,
                      duration=round(dur, 2), language=info.get("language"),
-                     stt_seconds=info.get("stt_seconds"), ts=time.time())
-        if self.cfg.get("keep_audio", True) and self.cfg.get("keep_history", True):
-            from .history import save_audio
-            entry["audio"] = save_audio(audio, entry["ts"])
+                     stt_seconds=info.get("stt_seconds"), ts=ts0)
+        if rec:
+            entry["audio"] = rec
+        # Safety net, step 2: whatever fails from here on, what you said still arrives
+        done = {"typed": False, "saved": False}
+        try:
+            self._finish(job, gen, raw, entry, selection, dur, t0, done)
+        except Exception as e:
+            log.exception("processing failed after transcription")
+            self._rescue(job, raw, entry, done, e)
+
+    def _rescue(self, job, raw, entry, done, err):
+        """Something broke after speech was recognised: type exactly what was said (dictation), or keep it
+        on the clipboard and in History, so a bug never costs your words."""
+        self.sounds.play("error")
+        text = done.get("text") or raw.strip()
+        where = "History"
+        if job.mode == "dictate" and not done["typed"]:
+            try:
+                winapi.wait_modifiers_released()
+                self._insert(text + " ")
+                done["typed"] = True
+                where = "your text box, as you said it"
+            except Exception:
+                log.exception("rescue insert")
+        if not done["typed"]:
+            try:
+                winapi.set_clipboard_text(text, private=False)
+                where = "the clipboard and History"
+            except Exception:
+                log.exception("rescue clipboard")
+        if not done["saved"]:
+            try:
+                self.history.add(**dict(entry, text=text, style="as said", failed=type(err).__name__,
+                                        words=len(re.findall(r"\w+", text))))
+            except Exception:
+                log.exception("rescue history")
+        self.last_text = text
+        self.ui(self.overlay.flash, f"Something went wrong; your words are in {where}.", 5)
+
+    def _finish(self, job, gen, raw, entry, selection, dur, t0, done):
         enter = False
         question = self.asker.wake(raw) if job.mode != "command" and self.cfg.get("ask_mode", True) else None
         if question:                       # "Murmur, ..." -> answer in the card, type nothing
+            done["typed"] = True           # a question is never typed, even by the safety net
             self.ui(self.overlay.set_persistent, "Thinking…")
             try:
                 hwnd = (job.ctx or {}).get("hwnd")
@@ -496,6 +573,7 @@ class Controller:
                     answer, action = answer["text"], answer.get("action")
                 self.ui(self.popup.show, answer, "answer", question, action)
                 self.voice.say(answer)
+            done["saved"] = True
             self.history.add(**dict(entry, style="ask", text=answer, words=len(re.findall(r"\w+", answer)),
                                     total_seconds=round(time.time() - t0, 2)))
             log.info("ask | %.1fs audio | %.2fs total", dur, time.time() - t0)
@@ -523,7 +601,9 @@ class Controller:
         # always type it (a wrong guess must never cost words); if there seems to be no text box,
         # also keep it on the clipboard and show the Copy / Insert card
         if text:
+            done["text"] = text.strip()            # if typing fails, the safety net uses the cleaned text
             self._insert(text, keep_clipboard=no_box)
+            done["typed"] = True
         if enter and not no_box:
             time.sleep(0.08)
             winapi.press_enter()
@@ -536,6 +616,7 @@ class Controller:
         entry.update(text=text.strip(), words=len(re.findall(r"\w+", text)),
                      total_seconds=round(time.time() - t0, 2))
         self.history.add(**entry)
+        done["saved"] = True
         log.info("%s | %.1fs audio | %.2fs total | %s", job.mode, dur, time.time() - t0, entry.get("style"))
 
     # ------------------------------------------------------------------ tray

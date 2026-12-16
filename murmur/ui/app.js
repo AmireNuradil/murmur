@@ -242,7 +242,7 @@ async function history(main, q = "") {
   if (!H.items.length) { list.innerHTML = `<p class="empty">${q ? "Nothing matches." : "Your dictations show up here. Press the side button and say something."}</p>`; det.hidden = true; }
   H.items.forEach((e, k) => {
     const b = document.createElement("button"); b.className = "item"; b.setAttribute("role", "option");
-    b.innerHTML = `<small>${when(e.ts)}, ${esc(appName(e.app))}${e.style === "ask" ? ", asked Murmur" : ""}</small><span>${esc(e.text || e.raw || "(nothing heard)")}</span>`;
+    b.innerHTML = `<small>${when(e.ts)}, ${esc(appName(e.app))}${e.style === "ask" ? ", asked Murmur" : ""}${e.failed ? ", something went wrong" : ""}</small><span>${esc(e.text || e.raw || (e.failed === "transcription" ? "(couldn't turn it into text; the recording is kept)" : "(nothing heard)"))}</span>`;
     b.onclick = () => show(e, b); list.appendChild(b); if (k === 0) show(e, b);
   });
   $("#hq").addEventListener("keydown", ev => { if (ev.key === "Enter") history(main, ev.target.value.trim()); });
@@ -632,6 +632,7 @@ async function settings(main) {
       ${row("llm_model", "Cleanup model", "The light one uses a third of the graphics memory and is a little less exact", sel("llm_model", [["murmur-editor-v3-15b", "Standard (1.7 GB)"], ["murmur-editor-s05v4-soup-taught", "Light (0.55 GB)"]]))}
       ${row("polish", "How much it rewrites", "Smart understands what you meant; Only the basics fixes punctuation and filler words", sel("polish", [["smart", "Smart"], ["light", "Only the basics"]]))}
       ${row("keep_audio", "Keep recordings of your dictations", "For playing them back in History, 7 days")}
+      ${row("history_days", "Keep the text of your dictations for", "Then only the numbers stay, for your stats", sel("history_days", [[1, "1 day"], [7, "7 days"], [30, "30 days"], [90, "90 days"]]))}
     </div></section>` : ""}
     <section><h2>Memory</h2><div class="rows">
       ${row("memory_days", "Keep remembered text for", "", sel("memory_days", [[7, "7 days"], [14, "14 days"], [30, "30 days"], [90, "90 days"]]))}
@@ -647,7 +648,7 @@ async function settings(main) {
     <section><h2>Your data</h2><div class="row"><button class="ghost" id="data">Open the data folder</button>
       <button class="ghost" id="setupAgain">Run the first-time setup again</button><button class="ghost" id="classic">Classic settings</button></div></section>
   </div></div>`;
-  const NUM = ["memory_days", "frames_days", "mic_keep_warm_seconds"];
+  const NUM = ["memory_days", "frames_days", "mic_keep_warm_seconds", "history_days"];
   main.querySelectorAll("[data-set]").forEach(el => el.addEventListener("change", async () => {
     const k = el.dataset.set; let v = el.type === "checkbox" ? el.checked : el.value;
     if (NUM.includes(k)) v = Number(v);

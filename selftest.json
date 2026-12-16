@@ -1,0 +1,24 @@
+{
+ "ok": true,
+ "checks": {
+  "installed": false,
+  "data": "C:/Users/Asus/AppData/Local/Temp/claude/s/552732760979/scratchpad/selftest-data",
+  "modules_import": "all",
+  "ctranslate2": "4.9.2",
+  "cuda_devices": 1,
+  "vad_model": "loads",
+  "faster_whisper": "1.2.1",
+  "av": "19.0.2",
+  "numpy": "2.5.5",
+  "launch_ui": [
+   "C:\\Users\\Asus\\Desktop\\Respond\\murmur\\.venv\\Scripts\\pythonw.exe",
+   "-m",
+   "murmur.ui",
+   "home"
+  ],
+  "ui_files": true,
+  "modelfile": true,
+  "window": 8
+ },
+ "seconds": 2.6
+}

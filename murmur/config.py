@@ -140,6 +140,7 @@ DEFAULTS = {
     "mic_preroll_seconds": 0.3,        # with a warm mic, include this much audio from just before the press
     "indicator_position": "bottom",   # bottom | top | left | right | bottom-left | bottom-right | top-left | top-right
     "keep_history": True,
+    "history_days": 7,                 # the text of a dictation is deleted after this many days (numbers stay)
     "start_with_windows": True,
 }
 

@@ -229,9 +229,10 @@ class Api:
             ql = q.lower()
             items = [e for e in items if ql in (e.get("text") or "").lower() or ql in (e.get("raw") or "").lower()]
         out = []
+        items = [e for e in items if not e.get("text_deleted")]        # only numbers left: nothing to show
         for e in items[:int(limit)]:
             out.append({k: e.get(k) for k in ("ts", "app", "mode", "style", "raw", "text", "words", "duration",
-                                              "total_seconds", "language")} |
+                                              "total_seconds", "language", "failed")} |
                        {"audio": bool(audio_path(e.get("audio")))})
         return {"items": out}
 

@@ -1,4 +1,9 @@
-"""Append-only local history of everything you dictated (data/history.jsonl)."""
+"""Local history of what you dictated (data/history.jsonl) and the recordings (data/audio).
+
+Privacy: both are encrypted with Windows EFS (readable only by your Windows account, like screen memory).
+The text of a dictation is deleted after `history_days` (7 by default); only its numbers stay (when, how
+long, how many words, which app), for your stats. Recordings are deleted after `audio_keep_days`.
+"""
 import json
 import os
 import threading
@@ -8,6 +13,22 @@ from .config import HISTORY_PATH
 
 
 AUDIO_DIR = os.path.join(os.path.dirname(HISTORY_PATH), "audio")
+TEXT_KEYS = ("text", "raw")              # what a dictation said; everything else is numbers and app names
+
+
+def protect(path):
+    """Encrypt a file or folder with Windows EFS (only this Windows account can read it; new files in an
+    encrypted folder are encrypted too). Best effort: Windows Home has no EFS. True if it is encrypted."""
+    try:
+        import ctypes
+        k32 = ctypes.windll.kernel32
+        k32.GetFileAttributesW.restype = ctypes.c_uint32
+        attrs = k32.GetFileAttributesW(path)
+        if attrs != 0xFFFFFFFF and attrs & 0x4000:          # FILE_ATTRIBUTE_ENCRYPTED
+            return True
+        return bool(ctypes.windll.advapi32.EncryptFileW(path))
+    except Exception:
+        return False
 
 
 def save_audio(audio, ts, rate=16000):
@@ -17,6 +38,7 @@ def save_audio(audio, ts, rate=16000):
     import numpy as np
     try:
         os.makedirs(AUDIO_DIR, exist_ok=True)
+        protect(AUDIO_DIR)
         name = time.strftime("%Y%m%d-%H%M%S", time.localtime(ts)) + f"-{int(ts * 1000) % 1000:03d}.wav"
         pcm = (np.clip(np.asarray(audio, dtype=np.float32), -1, 1) * 32767).astype("<i2")
         with wave.open(os.path.join(AUDIO_DIR, name), "wb") as w:
@@ -59,8 +81,38 @@ class History:
         if not self.cfg.get("keep_history", True):
             return
         entry.setdefault("ts", time.time())
-        with self._lock, open(HISTORY_PATH, "a", encoding="utf-8") as f:
-            f.write(json.dumps(entry, ensure_ascii=False) + "\n")
+        with self._lock:
+            new = not os.path.exists(HISTORY_PATH)
+            with open(HISTORY_PATH, "a", encoding="utf-8") as f:
+                f.write(json.dumps(entry, ensure_ascii=False) + "\n")
+            if new:
+                protect(HISTORY_PATH)
+
+    def protect_all(self):
+        """Encrypt the history and every recording (done at start; new ones are encrypted as they're made)."""
+        with self._lock:
+            ok = protect(HISTORY_PATH) if os.path.exists(HISTORY_PATH) else True
+        if os.path.isdir(AUDIO_DIR):
+            ok = protect(AUDIO_DIR) and ok
+            for f in os.listdir(AUDIO_DIR):
+                ok = protect(os.path.join(AUDIO_DIR, f)) and ok
+        return ok
+
+    def forget_old_text(self, days):
+        """Delete what old dictations said; keep their numbers for stats. Returns how many were cleared."""
+        if not days or days <= 0:
+            return 0
+        cutoff = time.time() - float(days) * 86400
+        items, n = self.all(), 0
+        for e in items:
+            if e.get("ts", 0) < cutoff and any(e.get(k) for k in TEXT_KEYS):
+                for k in TEXT_KEYS:
+                    e.pop(k, None)
+                e["text_deleted"] = True
+                n += 1
+        if n:
+            self.rewrite(items)
+        return n
 
     def all(self):
         if not os.path.exists(HISTORY_PATH):
@@ -85,10 +137,13 @@ class History:
                         pass
         with self._lock:
             tmp = HISTORY_PATH + ".tmp"
+            open(tmp, "w").close()
+            protect(tmp)                          # encrypted before any text goes in
             with open(tmp, "w", encoding="utf-8") as f:
                 for e in entries:
                     f.write(json.dumps(e, ensure_ascii=False) + "\n")
             os.replace(tmp, HISTORY_PATH)
+            protect(HISTORY_PATH)                 # the replaced file is a new file: encrypt it again
 
     def stats(self):
         items = [e for e in self.all() if e.get("mode") != "command"]

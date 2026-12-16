@@ -170,8 +170,9 @@ Ollama (only if this PC has none, and only the files it needs) download when you
 ## Files
 - `data/config.json`: all settings (the app edits this)
 - `data/api.json`: port and token of the app's private connection (recreated at every start)
-- `data/history.jsonl`: your history (local only)
-- `data/audio/`: recordings for History review (7 days)
+- `data/history.jsonl`: your history, encrypted for your Windows account. The text of a dictation is deleted
+  after 7 days (Settings: 1 to 90 days); only its numbers stay, for your stats
+- `data/audio/`: recordings for History review (7 days, encrypted)
 - `data/memory/`: screen memory (encrypted for your Windows account)
 - `data/agent/USER.md`: About me notes
 - `data/agent/skills.json`, `data/agent/reminders.json`: your skills and reminders

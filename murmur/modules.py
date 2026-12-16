@@ -24,7 +24,7 @@ MODULES = [
      "does": "Press the mouse side button or hold Ctrl + Win, talk, and clean text appears where your cursor is.",
      "examples": ["“um so let's meet at 2, actually 3” → “So let's meet at 3.”", "“first eggs second milk” → a list"],
      "cost": "1.2 GB of graphics memory while you talk, freed after 30 idle minutes",
-     "keeps": "Your dictations and their audio for 7 days, on this PC",
+     "keeps": "Your dictations and their audio for 7 days, encrypted, on this PC",
      "needs": ["whisper"], "keys": {"voice_enabled": True}},
     {"id": "editor", "pillar": "voice", "name": "AI cleanup", "requires": ["dictation"],
      "does": "A small model trained for this job fixes grammar, removes “um” and self-corrections, and formats lists.",

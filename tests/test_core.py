@@ -1060,6 +1060,153 @@ class History(TempDir):
             H.HISTORY_PATH, H.AUDIO_DIR = old
 
 
+class NeverLoseWords(TempDir):
+    """The safety net: a bug after you stop talking must never cost the dictation. Runs the real processing
+    code with fake parts (nothing is typed on screen, nothing touches data/)."""
+    def setUp(self):
+        super().setUp()
+        import murmur.history as H
+        from murmur import app as app_mod, winapi
+        self.H, self.winapi = H, winapi
+        self._old = (H.HISTORY_PATH, H.AUDIO_DIR, dict(vars(winapi)))
+        H.HISTORY_PATH, H.AUDIO_DIR = os.path.join(self.tmp, "history.jsonl"), os.path.join(self.tmp, "audio")
+        self.typed, self.clip = [], []
+        winapi.wait_modifiers_released = lambda *a, **k: None
+        winapi.set_clipboard_text = lambda t, private=True: self.clip.append(t)
+        winapi.press_enter = lambda: None
+        c = app_mod.Controller.__new__(app_mod.Controller)
+        c.cfg = offline_config(context_from_window=False, popup_when_no_textbox=False, ask_mode=False,
+                               keep_audio=True, keep_history=True, add_trailing_space=True)
+        c.history = H.History(c.cfg)
+        c.ui = lambda f, *a, **k: None
+        c.overlay = c.popup = type("O", (), {"__getattr__": lambda self, n: (lambda *a, **k: None)})()
+        c.sounds = type("S", (), {"play": lambda self, n: None})()
+        c.model_ready = threading.Event()
+        c.model_ready.set()
+        c.cancel_gen, c.last_text, c.last_ctx = 0, "", None
+        c._insert = lambda text, keep_clipboard=False: self.typed.append(text)
+
+        class Stt:
+            fail = False
+
+            def transcribe(s, audio, hotwords=None):
+                if s.fail:
+                    raise RuntimeError("CUDA out of memory")
+                return "so lets meet at three", {"language": "en", "stt_seconds": 0.5}
+
+        class Cleaner:
+            fail_process = fail_hot = False
+
+            def hotwords(s):
+                if s.fail_hot:
+                    raise NameError("name 'text' is not defined")
+                return None
+
+            def process(s, raw, ctx):
+                if s.fail_process:
+                    raise ValueError("editor broke")
+                return "So let's meet at three.", {"style": "neutral", "llm_seconds": 0.3}
+        c.stt, c.cleaner = Stt(), Cleaner()
+        self.c = c
+
+    def tearDown(self):
+        self.H.HISTORY_PATH, self.H.AUDIO_DIR, old = self._old
+        vars(self.winapi).update(old)
+        super().tearDown()
+
+    def run_job(self, seconds=2.0):
+        import numpy as np
+        audio = (np.sin(np.arange(int(16000 * seconds)) / 5) * 0.1).astype(np.float32)
+        job = type("Job", (), {"audio": type("A", (), {"audio": lambda s: audio})(), "mode": "dictate",
+                               "ctx": None, "enter": False})()
+        self.c._process(job, self.c.cancel_gen)
+        return self.c.history.all()
+
+    def test_normal_dictation(self):
+        h = self.run_job()
+        self.assertEqual(self.typed, ["So let's meet at three. "])
+        self.assertTrue(self.H.audio_path(h[-1]["audio"]))
+
+    def test_broken_word_list_still_works(self):            # the Dec 14 bug: lost 4 dictations
+        self.c.cleaner.fail_hot = True
+        self.run_job()
+        self.assertEqual(self.typed, ["So let's meet at three. "])
+
+    def test_broken_cleanup_types_what_you_said(self):
+        self.c.cleaner.fail_process = True
+        h = self.run_job()
+        self.assertEqual(self.typed, ["so lets meet at three "])
+        self.assertEqual((h[-1]["text"], h[-1]["failed"]), ("so lets meet at three", "ValueError"))
+        self.assertTrue(self.H.audio_path(h[-1]["audio"]))
+
+    def test_broken_typing_goes_to_clipboard(self):
+        self.c._insert = lambda text, keep_clipboard=False: (_ for _ in ()).throw(OSError("paste blocked"))
+        h = self.run_job()
+        self.assertEqual(self.clip, ["So let's meet at three."])                  # the cleaned text
+        self.assertEqual(h[-1]["failed"], "OSError")
+
+    def test_broken_speech_recognition_keeps_the_recording(self):
+        self.c.stt.fail = True
+        h = self.run_job()
+        self.assertEqual(self.typed, [])
+        self.assertEqual(h[-1]["failed"], "transcription")
+        self.assertTrue(self.H.audio_path(h[-1]["audio"]))
+
+    def test_silence_leaves_nothing_behind(self):
+        self.c.stt.transcribe = lambda audio, hotwords=None: ("", {"language": "en"})
+        self.run_job()
+        self.assertEqual(self.c.history.all(), [])
+        self.assertEqual(os.listdir(self.H.AUDIO_DIR), [])
+
+
+class HistoryPrivacy(TempDir):
+    def setUp(self):
+        super().setUp()
+        import murmur.history as H
+        self.H, self._old = H, (H.HISTORY_PATH, H.AUDIO_DIR)
+        H.HISTORY_PATH, H.AUDIO_DIR = os.path.join(self.tmp, "history.jsonl"), os.path.join(self.tmp, "audio")
+
+    def tearDown(self):
+        self.H.HISTORY_PATH, self.H.AUDIO_DIR = self._old
+        super().tearDown()
+
+    def test_old_text_deleted_numbers_kept(self):
+        from murmur import api as api_mod
+        h = self.H.History(offline_config())
+        old = time.time() - 8 * 86400
+        h.add(ts=old, raw="secret plan", text="Secret plan.", words=2, duration=3.0, app="claude.exe")
+        h.add(raw="today", text="Today.", words=1, duration=1.0, app="claude.exe")
+        self.assertEqual(h.forget_old_text(7), 1)
+        self.assertEqual(h.forget_old_text(7), 0)
+        e = h.all()[0]
+        self.assertNotIn("text", e)
+        self.assertNotIn("raw", e)
+        self.assertEqual((e["words"], e["duration"], e["app"], e["text_deleted"]), (2, 3.0, "claude.exe", True))
+        with open(self.H.HISTORY_PATH, encoding="utf-8") as f:
+            self.assertNotIn("secret", f.read().lower())
+
+        class Ctl:
+            pass
+        c = Ctl()
+        c.cfg, c.history = offline_config(), h
+        self.assertEqual([x["text"] for x in api_mod.Api(c).r_history()["items"]], ["Today."])
+        self.assertEqual(sum(d["words"] for d in api_mod.Api(c)._week()), 1)       # this week's count
+
+    def test_encrypted_with_windows(self):
+        import numpy as np
+        h = self.H.History(offline_config())
+        if not self.H.protect(self.tmp):
+            self.skipTest("Windows file encryption (EFS) isn't available on this PC")
+        enc = lambda p: bool(os.stat(p).st_file_attributes & 0x4000)
+        h.add(raw="a", text="A.")
+        name = self.H.save_audio(np.zeros(1600), time.time())
+        self.assertTrue(enc(self.H.HISTORY_PATH))
+        self.assertTrue(enc(self.H.audio_path(name)))
+        h.rewrite(h.all())                                     # a rewritten file stays encrypted
+        self.assertTrue(enc(self.H.HISTORY_PATH))
+        self.assertTrue(h.protect_all())
+
+
 class EditorLive(unittest.TestCase):
     """Uses the real editor when Murmur's private server is up; skipped otherwise."""
 
