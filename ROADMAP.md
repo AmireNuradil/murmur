@@ -133,7 +133,9 @@ that aren't installed. Idle CPU 3.5% -> 0.8% of one core.
         Ollama only if missing, and only the files this PC needs (30 MB on CPU, 470 MB on NVIDIA, not 1.7 GB)
   - [x] Setup script (packaging/murmur.iss): per-user, no admin, Start menu, Start with Windows choice,
         uninstall asks whether to delete your data
-  - [ ] Build MurmurSetup.exe (needs Inno Setup) and test install, update and uninstall
+  - [x] MurmurSetup.exe builds (77 MB) and passes a silent install, update and uninstall test: installed copy
+        self-tests clean and sees only its own folders; an update replaces the app; uninstall leaves nothing
+  - [ ] Publish it as a GitHub release (Setup + the models), with a download button in the README
   - [ ] Sign the installer (a code-signing certificate makes SmartScreen trust it)
 
 ## Order and checkpoints

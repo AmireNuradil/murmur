@@ -146,7 +146,9 @@ Rebuild everything: `train/make_data.py` → `train/run_v4.py <murmur folder>` (
 ```
 
 Makes `build\Murmur` (Murmur with its own Python, about 370 MB before compression), runs a hidden self-test on
-it, then `build\MurmurSetup-<version>.exe` if [Inno Setup 6](https://jrsoftware.org/isinfo.php) is installed.
+it, then `build\MurmurSetup-<version>.exe` (about 77 MB) if [Inno Setup 6](https://jrsoftware.org/isinfo.php) is installed
+(`winget install --id JRSoftware.InnoSetup -e --scope user`). Until the Setup is code-signed, Windows SmartScreen
+shows "Windows protected your PC" the first time: More info, then Run anyway.
 The Setup installs per user (no administrator rights) into `%LOCALAPPDATA%\Programs\Murmur`; your data lives in
 `%LOCALAPPDATA%\Murmur`. Nothing big is bundled: the speech model, NVIDIA's CUDA files (NVIDIA PCs only) and
 Ollama (only if this PC has none, and only the files it needs) download when you add the module that needs them.
