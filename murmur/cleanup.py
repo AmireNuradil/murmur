@@ -264,6 +264,16 @@ class LLM:
         return self.cfg.get("llm_url", "http://127.0.0.1:11435").rstrip("/")
 
     @property
+    def external(self):
+        """The editor runs on a source you chose (your own server), not Murmur's private one."""
+        from . import sources
+        return sources.external(self.cfg, "editor")
+
+    def model_name(self):
+        from . import sources
+        return sources.spec(self.cfg, "editor").get("model", "") if self.external else (self.cfg.get("llm_model") or "")
+
+    @property
     def models_dir(self):
         from .config import DATA
         d = self.cfg.get("llm_models_dir") or os.path.join(DATA, "ollama-models")
@@ -277,6 +287,8 @@ class LLM:
     def available(self, quick=False):
         if time.time() < self._ok_until:
             return True
+        if self.external:
+            return True                     # your server: a failed call falls back to basic cleanup
         try:
             r = requests.get(self.url + "/api/tags", timeout=0.6 if quick else 2)
             if r.ok:
@@ -419,7 +431,7 @@ class LLM:
         """Load the model without generating (called when you press the hotkey, so loading
         overlaps with you speaking). Same options as chat() so it isn't loaded twice."""
         try:
-            if not self.available(quick=True):
+            if self.external or not self.available(quick=True):
                 return
             opts, keep = self.plan()
             requests.post(self.url + "/api/generate", json={
@@ -428,6 +440,11 @@ class LLM:
             pass
 
     def chat(self, messages, max_tokens=512, num_ctx=None, timeout=None):
+        if self.external:
+            from . import sources
+            src = sources.Source(sources.spec(self.cfg, "editor"))
+            return src.chat(messages, max_tokens=max_tokens, num_ctx=num_ctx,
+                            timeout=timeout or max(20, self.cfg.get("llm_timeout", 12) * 2))["content"]
         model = self.cfg.get("llm_model")
         opts, keep = self._current_plan()
         options = dict(opts, temperature=0, num_predict=max_tokens)
@@ -546,7 +563,7 @@ class Cleaner:
 
     # --- LLM cleanup ----------------------------------------------------------
     def _finetuned(self):
-        return (self.cfg.get("llm_model") or "").startswith("murmur-editor")
+        return self.llm.model_name().startswith("murmur-editor")
 
     def _llm_clean(self, text, style):
         """Edit with the model, then make sure the edit still says everything that was said.

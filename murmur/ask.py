@@ -291,6 +291,9 @@ class Asker:
         return self.cfg.get("ask_model", "qwen3.5:9b-q4_K_M")
 
     def ready(self):
+        from . import sources
+        if sources.external(self.cfg, "ask"):
+            return True
         self.llm.ensure_server()
         return link_user_model(self.model, self.llm.models_dir)
 
@@ -598,6 +601,10 @@ class Asker:
         return notes[i - 1] if 1 <= i <= len(notes) else ""
 
     def _chat(self, messages, num_predict=400, num_ctx=8192):
+        from . import sources
+        if sources.external(self.cfg, "ask"):
+            src = sources.Source(sources.spec(self.cfg, "ask"))
+            return src.chat(messages, max_tokens=num_predict, temperature=0.2, num_ctx=num_ctx, timeout=180)["content"]
         body = {"model": self.model, "stream": False, "think": False,
                 "keep_alive": self.cfg.get("ask_keep_alive", "30s"), "messages": messages,
                 "options": {"temperature": 0.2, "num_ctx": num_ctx, "num_predict": num_predict}}

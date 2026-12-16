@@ -172,6 +172,9 @@ class Controller:
             return
         if only_stt or not self.cfg.get("llm_enabled", True):
             return
+        if self.llm.external:
+            log.info("Cleanup uses your own server (%s); Murmur's model server isn't started for it", self.llm.model_name())
+            return
         # Only start the (tiny, idle) Ollama server here. The AI model itself is loaded into
         # VRAM on demand when you press the hotkey, and unloaded again after llm_keep_alive.
         if self.llm.ensure_server():

@@ -777,6 +777,85 @@ class Installed(unittest.TestCase):
                 cm.ROOT, cm.CONFIG_PATH, cm.DATA, cm.MODELS = old
 
 
+class OwnServer(unittest.TestCase):
+    """Jobs on your own server: addresses, the OpenAI format, and a full agent tool call through a fake server."""
+    def test_addresses(self):
+        from murmur import sources
+        self.assertEqual(sources._base("192.168.1.20", "ollama"), "http://192.168.1.20:11434")
+        self.assertEqual(sources._base("http://10.0.0.5:1234/", "openai"), "http://10.0.0.5:1234/v1")
+        self.assertEqual([sources.where(u) for u in ("localhost:1234", "192.168.1.20", "gpu-pc", "api.example.com")],
+                         ["this PC", "your network", "your network", "the internet"])
+
+    def test_tool_calls_round_trip(self):
+        from murmur import sources
+        hist = [{"role": "user", "content": "open notes"},
+                {"role": "assistant", "content": "", "tool_calls": [{"function": {"name": "open", "arguments": {"what": "notes"}}}]},
+                {"role": "tool", "content": "Opened.", "tool_name": "open"}]
+        o = sources.to_openai(hist)
+        self.assertEqual(json.loads(o[1]["tool_calls"][0]["function"]["arguments"]), {"what": "notes"})
+        self.assertEqual(o[2]["tool_call_id"], o[1]["tool_calls"][0]["id"])
+        back = sources.from_openai({"content": None, "tool_calls": [{"id": "x", "function": {"name": "open", "arguments": '{"what": "a"}'}}]})
+        self.assertEqual(back["tool_calls"][0]["function"]["arguments"], {"what": "a"})
+
+    def test_fake_openai_server(self):
+        import http.server
+        from murmur import sources
+        seen = []
+
+        class H(http.server.BaseHTTPRequestHandler):
+            def log_message(self, *a):
+                pass
+
+            def _send(self, obj):
+                b = json.dumps(obj).encode()
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(b)))
+                self.end_headers()
+                self.wfile.write(b)
+
+            def do_GET(self):
+                seen.append(("GET", self.path, self.headers.get("Authorization")))
+                self._send({"data": [{"id": "big-model"}]})
+
+            def do_POST(self):
+                body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+                seen.append(("POST", self.path, body))
+                if body.get("tools") and not any(m["role"] == "tool" for m in body["messages"]):
+                    self._send({"choices": [{"message": {"content": None, "tool_calls": [
+                        {"id": "c1", "type": "function", "function": {"name": "set_timer", "arguments": '{"minutes": 10}'}}]}}]})
+                else:
+                    self._send({"choices": [{"message": {"content": "<think>hm</think>Timer set for 10 minutes."}}]})
+
+        srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), H)
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        try:
+            spec = {"kind": "openai", "url": f"127.0.0.1:{srv.server_port}", "model": "big-model", "key": "k123"}
+            r = sources.test(spec)
+            self.assertTrue(r["ok"], r)
+            self.assertEqual((r["models"], r["where"]), (["big-model"], "this PC"))
+            self.assertEqual(seen[0][2], "Bearer k123")
+            src = sources.Source(spec)
+            msgs = [{"role": "user", "content": "timer 10 min"}]
+            m = src.chat(msgs, tools=[{"type": "function", "function": {"name": "set_timer"}}])
+            self.assertEqual(m["tool_calls"][0]["function"], {"name": "set_timer", "arguments": {"minutes": 10}})
+            msgs += [m, {"role": "tool", "content": "Timer set.", "tool_name": "set_timer"}]
+            self.assertEqual(src.chat(msgs, tools=[{}])["content"], "Timer set for 10 minutes.")
+            self.assertEqual(seen[-1][2]["messages"][-1]["tool_call_id"], "c1")
+        finally:
+            srv.shutdown()
+            srv.server_close()
+
+    def test_job_follows_its_source(self):
+        from murmur import cleanup, modules
+        cfg = offline_config(editor_source={"kind": "ollama", "url": "192.168.1.20", "model": "qwen3:4b"})
+        llm = cleanup.LLM(cfg)
+        self.assertTrue(llm.external)
+        self.assertEqual(llm.model_name(), "qwen3:4b")
+        self.assertFalse(cleanup.Cleaner(cfg, llm)._finetuned())         # a general model gets the prompted editor
+        self.assertTrue(modules.models_status(cfg)["editor"])              # nothing to download for it
+
+
 class Privacy(unittest.TestCase):
     """Nothing personal may ever reach the public repo."""
     def _tracked(self):

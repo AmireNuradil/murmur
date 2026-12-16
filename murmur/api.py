@@ -448,6 +448,44 @@ class Api:
         self._actions = {}
         return {"ok": True, "text": res if isinstance(res, str) else ""}
 
+    # ------------------------------------------------------------------ model sources (your own server)
+    def r_sources(self):
+        from . import sources
+        c = self.ctl.cfg
+        out = {}
+        for job, title in sources.JOBS.items():
+            sp = sources.spec(c, job)
+            if sp.get("key"):
+                sp["key"] = "•" * 8                   # never sent back to the page
+            out[job] = {"title": title, "spec": sp,
+                        "builtin_model": c.get("llm_model" if job == "editor" else "ask_model")}
+        return {"jobs": out}
+
+    def _with_key(self, job, spec):
+        from . import sources
+        if spec.get("key") == "•" * 8:                  # unchanged: keep the saved one
+            spec["key"] = sources.spec(self.ctl.cfg, job).get("key", "")
+        return spec
+
+    def r_sources_test(self, job, **spec):
+        from . import sources
+        return sources.test(self._with_key(job, spec))
+
+    def r_sources_set(self, job, **spec):
+        from . import sources
+        if job not in sources.JOBS or spec.get("kind") not in sources.KINDS:
+            return {"error": "unknown job or kind"}
+        spec = self._with_key(job, {k: str(v).strip() for k, v in spec.items() if k in ("kind", "url", "model", "key")})
+        if spec["kind"] != "builtin" and not (spec.get("url") and spec.get("model")):
+            return {"error": "Add the server's address and pick a model first"}
+        if spec["kind"] == "builtin":
+            spec = {"kind": "builtin"}
+        self.ctl.cfg.update(**{job + "_source": spec})
+        log.info("%s now uses %s", sources.JOBS[job], spec["kind"] if spec["kind"] == "builtin"
+                 else f"{spec['kind']} at {sources.where(spec['url'])}")
+        self.ctl.settings_changed()
+        return {"ok": True}
+
     # ------------------------------------------------------------------ shareable stats (numbers only, never text)
     def r_share(self, period="week"):
         return share_stats(self.ctl.history.all(), period)

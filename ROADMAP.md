@@ -138,6 +138,28 @@ that aren't installed. Idle CPU 3.5% -> 0.8% of one core.
   - [ ] Publish it as a GitHub release (Setup + the models), with a download button in the README
   - [ ] Sign the installer (a code-signing certificate makes SmartScreen trust it)
 
+## Next: the hollow app (plug in anything) — planned 2026-12-16
+One app, every job is a slot you fill with whatever you want; the built-in choice is the default.
+- Slots: Hearing (speech to text), Editing, Memory, Thinking/agent, Speaking back
+- [x] Sources for the Cleanup and Ask/agent slots: built-in, Ollama at any address (your own GPU PC by IP), any
+  OpenAI-style server (LM Studio, llama.cpp, vLLM, a company's server). App page: Models. Warns before sending
+  anything off this PC, louder for the internet; agent tool calls work in both formats
+- Memory: our screen memory or Screenpipe (its local API, port 3030). Agent: Ask Murmur or Hermes Agent
+- Each model gets one job and a small context, so small models stay smart and 8 GB of graphics memory is enough
+  (higher is optional). Big models on 8 GB: mixture-of-experts with the experts in normal RAM, not per-second swapping
+- Murmur talks back (Windows voices first, a better local voice later)
+- Extensions anyone can write and share on GitHub, each declaring what it touches (screen, mic, files,
+  internet, acting on the PC). Checked ones install normally; unchecked ones need you to accept full
+  responsibility after seeing exactly what they can access
+- Wispr Flow is closed (no plug-in point), so Murmur's own dictation stands in for it
+
+## Later: growth (do with newer models, not now)
+- Murmur's own X account, posting every day; build fans
+- Story idea for posts and videos: an ordinary person who accidentally gets into vibe coding. Uses Screenpipe
+  to recall their day, wants to add something but can't; stumbles on Murmur, simple as anything, downloads it,
+  it just appears on their PC and nobody else can get at their data
+- Think about protecting the project once it's popular (licence and name), so a copy can't simply be sold
+
 ## Order and checkpoints
 1. Phase 1 (about a day) -> test: Prompt mode output on 10 real dictations with vs. without context.
 2. Phase 2 capture + storage (2-3 days) -> measure CPU/RAM for a full day of normal use before adding search.

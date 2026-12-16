@@ -45,7 +45,11 @@ async function refreshState() {
   const n = (S.added || []).length;
   $("#editionLbl").textContent = n ? `${n} module${n > 1 ? "s" : ""} added` : "Empty: add modules";
   const need = { history: "dictation", words: "dictation", timeline: "screen_text", agent: "ask" };
-  document.querySelectorAll("#nav button").forEach(b => { const id = need[b.dataset.page]; b.parentElement.hidden = !!id && !(S.added || []).includes(id); });
+  const needAny = { models: ["editor", "ask"] };
+  document.querySelectorAll("#nav button").forEach(b => {
+    const id = need[b.dataset.page], any = needAny[b.dataset.page];
+    b.parentElement.hidden = (!!id && !(S.added || []).includes(id)) || (!!any && !any.some(x => (S.added || []).includes(x)));
+  });
   $("#listenBtn").hidden = !(S.added || []).includes("dictation");
   $("#modeBtn").hidden = !(S.added || []).includes("dictation");
   if ((S.installing || []).length) watchInstalls();
@@ -57,7 +61,7 @@ function go(p) {
   page = p;
   document.querySelectorAll("#nav button").forEach(b => b.setAttribute("aria-current", b.dataset.page === p ? "page" : "false"));
   const main = $("#main"); main.innerHTML = ""; main.scrollTop = 0;
-  ({ home, modules, timeline, history, words, agent, settings, share }[p] || home)(main, at).catch(e => { if (e.message !== "offline") main.innerHTML = `<p class="empty">Couldn't load this page: ${esc(e.message)}</p>`; });
+  ({ home, modules, models, timeline, history, words, agent, settings, share }[p] || home)(main, at).catch(e => { if (e.message !== "offline") main.innerHTML = `<p class="empty">Couldn't load this page: ${esc(e.message)}</p>`; });
 }
 
 /* ------------------------------------------------------------------ home */
@@ -287,6 +291,78 @@ async function agent(main) {
     await api("skills/delete", { name: b.dataset.del }); toast("Skill deleted"); go("agent"); });
   main.querySelectorAll("[data-cancel]").forEach(b => b.onclick = async () => { await api("reminders/cancel", { id: b.dataset.cancel }); toast("Reminder cancelled"); go("agent"); });
   $("#saveNotes").onclick = async () => { await api("notes", { notes: $("#notes").value.split("\n") }); toast("Notes saved"); };
+}
+
+/* ------------------------------------------------------------------ models: where each AI job runs */
+const KIND_NAMES = { builtin: "Built into Murmur", ollama: "Ollama on another PC", openai: "Any OpenAI-style server" };
+const SENDS = { editor: "what you dictate", ask: "your questions, plus what screen memory found for them" };
+async function models(main) {
+  const R = await api("sources");
+  const need = { editor: "editor", ask: "ask" };
+  main.innerHTML = `<div class="page"><header><h1>Models</h1>
+      <p class="mute">Choose where each job's AI runs. Built-in keeps everything on this PC. Or connect your own:
+      a PC with a bigger graphics card on your network, LM Studio, llama.cpp, a company server.</p></header>
+    <div class="settings">${Object.entries(R.jobs).map(([job, J]) => has(need[job]) ? `
+      <section class="src" data-job="${job}"><h2>${esc(J.title)}</h2>
+        <p class="faint">Now: ${J.spec.kind === "builtin" ? `built in (${esc(J.builtin_model || "")})` : `${esc(KIND_NAMES[J.spec.kind])}, ${esc(J.spec.model || "")} at ${esc(J.spec.url || "")}`}</p>
+        <div class="seg" role="group" aria-label="Where it runs">${Object.entries(KIND_NAMES).map(([k, t]) =>
+          `<button data-kind="${k}" aria-pressed="${J.spec.kind === k}">${t}</button>`).join("")}</div>
+        <div class="srcform" ${J.spec.kind === "builtin" ? "hidden" : ""}>
+          <div class="r"><div><span>Address</span><small class="hint"></small></div>
+            <input type="text" class="url" value="${esc(J.spec.url || "")}" spellcheck="false" aria-label="Server address"></div>
+          <div class="r keyrow"><div><span>Key</span><small>Only if the server asks for one. Stays on this PC.</small></div>
+            <input type="password" class="key" value="${esc(J.spec.key || "")}" autocomplete="off" aria-label="Key"></div>
+          <div class="row"><button class="ghost connect">Connect</button>
+            <select class="model" aria-label="Model">${J.spec.model ? `<option>${esc(J.spec.model)}</option>` : `<option value="">Connect to see its models</option>`}</select>
+            <button class="ghost test">Test</button></div>
+          <p class="status faint" aria-live="polite"></p>
+          <p class="faint">This job sends ${SENDS[job]} to the server you choose.</p>
+        </div>
+        <div class="row end"><button class="primary save">Save</button></div>
+      </section>` : `<section><h2>${esc(J.title)}</h2><p class="faint">Not in your Murmur. Add it in Modules first.</p></section>`).join("")}
+    </div></div>`;
+  main.querySelectorAll("section.src").forEach(sec => {
+    const job = sec.dataset.job; let kind = R.jobs[job].spec.kind;
+    const $s = q => sec.querySelector(q), status = (t, bad) => { $s(".status").textContent = t; $s(".status").classList.toggle("bad", !!bad); };
+    const paint = () => {
+      sec.querySelectorAll("[data-kind]").forEach(b => b.setAttribute("aria-pressed", b.dataset.kind === kind));
+      $s(".srcform").hidden = kind === "builtin";
+      $s(".keyrow").hidden = kind !== "openai";
+      $s(".url").placeholder = kind === "ollama" ? "192.168.1.20 (port 11434 is added)" : "http://192.168.1.20:1234";
+      $s(".hint").textContent = kind === "ollama" ? "That PC's IP. Start its Ollama with OLLAMA_HOST=0.0.0.0 so other PCs can reach it."
+        : "The server's address. LM Studio: port 1234. llama.cpp: 8080.";
+    };
+    paint();
+    const spec = () => ({ job, kind, url: $s(".url").value.trim(), model: $s(".model").value, key: $s(".key").value });
+    sec.querySelectorAll("[data-kind]").forEach(b => b.onclick = () => { kind = b.dataset.kind; status(""); paint(); });
+    $s(".connect").onclick = async () => {
+      status("Connecting…");
+      const r = await api("sources/test", { ...spec(), model: "" });
+      if (!r.ok) return status(r.error, true);
+      const cur = $s(".model").value;
+      $s(".model").innerHTML = r.models.map(m => `<option ${m === cur ? "selected" : ""}>${esc(m)}</option>`).join("") || `<option value="">No models on that server</option>`;
+      status(`Connected to ${r.where === "this PC" ? "a server on this PC" : `a server on ${r.where}`}. ${r.models.length} models.`);
+    };
+    $s(".test").onclick = async () => {
+      if (!$s(".model").value) return status("Connect and pick a model first.", true);
+      status("Asking it for a short reply…");
+      const r = await api("sources/test", spec());
+      status(r.ok ? `It answered “${r.reply}” in ${r.seconds} s.` : r.error, !r.ok);
+    };
+    $s(".save").onclick = async () => {
+      const s = spec();
+      if (kind !== "builtin") {
+        const r = await api("sources/test", { ...s, model: "" });
+        const place = r.where || "the internet";
+        if (place !== "this PC" && !await confirmBox(place === "the internet" ? "Send this to the internet?" : "Use a server on your network?",
+            `${R.jobs[job].title} will send ${SENDS[job]} to ${s.url}${place === "the internet" ? ", a server on the internet. Whoever runs it can read it" : ", a PC on your network"}. Only use servers you trust.`,
+            "Use this server")) return;
+      }
+      const r = await api("sources/set", s);
+      if (r.error) return status(r.error, true);
+      toast(kind === "builtin" ? "Back to built in" : "Saved. Murmur uses your server now"); go("models");
+    };
+  });
 }
 
 /* ------------------------------------------------------------------ timeline (replaces the Memory page) */

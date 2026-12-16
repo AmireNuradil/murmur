@@ -217,10 +217,11 @@ def models_status(cfg, llm=None):
         user_has_ask = os.path.exists(os.path.join(d, "manifests", "registry.ollama.ai", "library", name, tag or "latest"))
     except Exception:
         pass
+    from . import sources                           # a job on your own server needs no download here
     return {"whisper": whisper(),
-            "editor": any(t.split(":")[0] == editor.split(":")[0] for t in tags),
+            "editor": sources.external(cfg, "editor") or any(t.split(":")[0] == editor.split(":")[0] for t in tags),
             "ask_model": any(t.split(":")[0] == ask.split(":")[0] and (t.split(":")[1:] == ask.split(":")[1:] or ":" not in ask)
-                             for t in tags) or user_has_ask}
+                             for t in tags) or user_has_ask or sources.external(cfg, "ask")}
 
 
 def snapshot(cfg, llm=None):
