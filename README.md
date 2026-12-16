@@ -135,6 +135,9 @@ is reachable from the network).
 - **Models**: choose where each AI job runs. Built in (private, on this PC), Ollama on another PC by its IP (a
   bigger graphics card on your network), or any OpenAI-style server (LM Studio, llama.cpp, vLLM, a company server).
   Connect lists its models, Test asks for a reply, and Murmur warns you before anything leaves this PC
+- **Voice replies** (off until you add them in Modules): Murmur reads its answers out loud, and stops as soon as you
+  start talking. Choose on the Models page: Windows voices (built in, Russian and English), a natural English voice
+  you can download (Kokoro, about 115 MB, runs on the processor), or your own speech server (OpenAI format)
 - **Timeline**: your day as an app-coloured strip; click or drag through it (or use the arrow keys) to see the
   screenshot or text of any moment, search everything you saw and heard, copy the text, delete an hour or a day,
   pause or delete everything. *"Murmur, what was I doing at 3 pm?"* and the tray open it at that moment

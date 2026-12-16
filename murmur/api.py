@@ -210,7 +210,11 @@ class Api:
         if set_:
             self.ctl.cfg.update(**set_)
             self.ctl.settings_changed()
-        return self.ctl.cfg.data
+        out = dict(self.ctl.cfg.data)
+        for k, v in out.items():                     # server keys stay on this side
+            if isinstance(v, dict) and v.get("key"):
+                out[k] = dict(v, key="•" * 8)
+        return out
 
     def r_edition(self, name):
         from .config import apply_edition, edition
@@ -484,6 +488,72 @@ class Api:
         log.info("%s now uses %s", sources.JOBS[job], spec["kind"] if spec["kind"] == "builtin"
                  else f"{spec['kind']} at {sources.where(spec['url'])}")
         self.ctl.settings_changed()
+        return {"ok": True}
+
+    # ------------------------------------------------------------------ voice replies (the Speaking slot)
+    def r_voice(self):
+        from .kokoro import VOICES, voice_label
+        from .modules import kokoro_ready
+        c = self.ctl.cfg
+        try:
+            win = self.ctl.voice.windows.list()
+        except Exception as e:
+            log.warning("Windows voices: %s", e)
+            win = []
+        server = dict(c.get("voice_server") or {})
+        if server.get("key"):
+            server["key"] = "•" * 8
+        return {"on": bool(c.get("voice_replies")), "engine": c.get("voice_engine", "windows"),
+                "speed": float(c.get("voice_speed", 1.0)),
+                "windows": [{"id": v["id"], "name": v["name"].replace("Microsoft ", "").replace(" Desktop", " (older)"),
+                             "lang": v["lang"][:2].lower()} for v in win],
+                "windows_en": c.get("voice_windows_en", ""), "windows_ru": c.get("voice_windows_ru", ""),
+                "kokoro_ready": kokoro_ready(), "kokoro": c.get("voice_kokoro", "af_heart"),
+                "kokoro_voices": [{"id": v, "name": voice_label(v)} for v in VOICES], "server": server}
+
+    def _voice_spec(self, kw):
+        c = self.ctl.cfg
+        out = {}
+        if kw.get("engine") in ("windows", "kokoro", "server"):
+            out["voice_engine"] = kw["engine"]
+        for k in ("windows_en", "windows_ru", "kokoro"):
+            if isinstance(kw.get(k), str):
+                out["voice_" + k] = kw[k]
+        if kw.get("speed") is not None:
+            out["voice_speed"] = max(0.5, min(2.0, float(kw["speed"])))
+        if isinstance(kw.get("server"), dict):
+            sv = {k: str(v).strip() for k, v in kw["server"].items() if k in ("url", "key", "model", "voice")}
+            if sv.get("key") == "•" * 8:
+                sv["key"] = (c.get("voice_server") or {}).get("key", "")
+            out["voice_server"] = sv
+        return out
+
+    def r_voice_test(self, lang="en", **kw):
+        """Say a sample out loud with these settings (not saved). You pressed Test, so it plays even if replies are off."""
+        from .voice import SAMPLE, Voice
+        trial = type("Cfg", (), {})()
+        merged = dict(self.ctl.cfg.data, **self._voice_spec(kw))
+        trial.get = lambda k, d=None: merged.get(k, d)
+        v = Voice(trial)
+        v.windows = self.ctl.voice.windows              # reuse the running helper
+        try:
+            audio, rate = v.synth(SAMPLE["ru" if lang == "ru" else "en"], "ru" if lang == "ru" else "en")
+        except Exception as e:
+            return {"error": f"Couldn't make that voice speak: {e}"[:240]}
+        import sounddevice as sd
+        self.ctl.voice.stop()
+        sd.play(audio, rate)
+        return {"ok": True, "seconds": round(len(audio) / rate, 1)}
+
+    def r_voice_set(self, on=None, **kw):
+        spec = self._voice_spec(kw)
+        if spec.get("voice_engine") == "server" and not (spec.get("voice_server") or {}).get("url"):
+            return {"error": "Add the speech server's address first"}
+        if on is not None:
+            spec["voice_replies"] = bool(on)
+        self.ctl.cfg.update(**spec)
+        log.info("Voice replies: %s, %s", "on" if self.ctl.cfg.get("voice_replies") else "off",
+                 self.ctl.cfg.get("voice_engine"))
         return {"ok": True}
 
     # ------------------------------------------------------------------ shareable stats (numbers only, never text)

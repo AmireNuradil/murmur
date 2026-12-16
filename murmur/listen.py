@@ -54,9 +54,9 @@ class AudioMemory:
     END_SILENCE = 1.5
     MIN_SOUND = 3.0
 
-    def __init__(self, cfg, memory, stt, busy=lambda: False, gpu_taken=lambda: False):
+    def __init__(self, cfg, memory, stt, busy=lambda: False, gpu_taken=lambda: False, quiet=lambda: False):
         self.cfg, self.memory, self.stt = cfg, memory, stt
-        self.busy, self.gpu_taken = busy, gpu_taken
+        self.busy, self.gpu_taken, self.quiet = busy, gpu_taken, quiet    # quiet: Murmur itself is speaking
         self._queue = collections.deque(maxlen=40)
         self._stop = threading.Event()
         self.chunks = self.stored = 0
@@ -96,6 +96,8 @@ class AudioMemory:
                 if str(sc.default_speaker().name) != str(spk.name):
                     return                                     # output device changed: reopen on the new one
                 block = rec.record(numframes=n)
+                if self.quiet():                               # Murmur's own voice reply: not remembered
+                    block = block * 0
                 got = cut.feed(block[:, 0] if block.ndim > 1 else block, self._where)
                 if got:
                     self._queue.append(got)

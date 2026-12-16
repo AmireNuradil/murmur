@@ -14,6 +14,7 @@ import tempfile
 import threading
 import time
 import unittest
+import numpy as np
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
@@ -775,6 +776,128 @@ class Installed(unittest.TestCase):
                 self.assertIs(cm.Config().get("start_with_windows"), True)   # used once, then your setting wins
             finally:
                 cm.ROOT, cm.CONFIG_PATH, cm.DATA, cm.MODELS = old
+
+
+class VoiceReplies(unittest.TestCase):
+    """Voice replies, without ever playing a sound."""
+    def setUp(self):
+        from murmur import voice
+        self.tmp = tempfile.mkdtemp(prefix="murmur-voice-")
+        self._work, voice.WORK = voice.WORK, self.tmp          # helper script and temp WAVs go here
+
+    def tearDown(self):
+        from murmur import voice
+        voice.WORK = self._work
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def test_what_gets_said(self):
+        from murmur.voice import language, speakable
+        self.assertEqual(speakable("Found 2 files:\n• Physics HW 7.docx\n• https://example.com/x notes.pdf\nDone"),
+                         "Found 2 files: Physics HW 7.docx. notes.pdf. Done")
+        self.assertEqual(speakable("**Bold** and `code`"), "Bold and code")
+        long = "This is one sentence. " * 60
+        self.assertLessEqual(len(speakable(long)), 700)
+        self.assertTrue(speakable(long).endswith("."))
+        self.assertEqual(language("Привет, Alice"), "ru")
+        self.assertEqual(language("Your timer is set"), "en")
+
+    def test_windows_voices_make_audio(self):
+        from murmur.voice import WindowsVoices
+        w = WindowsVoices()
+        try:
+            voices = w.list()
+            if not voices:
+                self.skipTest("this PC has no Windows voices")
+            for lang, text in (("en", "Your timer is set, Alice."), ("ru", "Таймер поставлен, Алиса.")):
+                v = w.pick(lang)
+                if not v:
+                    continue
+                audio, rate = w.synth(text, v)
+                self.assertGreater(len(audio) / rate, 0.5)
+                self.assertGreater(float(abs(audio).max()), 0.05)
+            self.assertEqual(os.listdir(self.tmp), ["voice_helper.ps1"])      # temp WAVs are deleted
+        finally:
+            w.stop()
+
+    def test_own_speech_server_and_routing(self):
+        import http.server
+        import io as _io
+        import wave as _wave
+        buf = _io.BytesIO()
+        with _wave.open(buf, "wb") as w:
+            w.setnchannels(1); w.setsampwidth(2); w.setframerate(24000)
+            w.writeframes((np.sin(np.arange(24000) / 10) * 8000).astype("<i2").tobytes())
+        wav, got = buf.getvalue(), []
+
+        class H(http.server.BaseHTTPRequestHandler):
+            def log_message(self, *a):
+                pass
+
+            def do_POST(self):
+                got.append((self.path, self.headers.get("Authorization"),
+                            json.loads(self.rfile.read(int(self.headers["Content-Length"])))))
+                self.send_response(200)
+                self.send_header("Content-Type", "audio/wav")
+                self.send_header("Content-Length", str(len(wav)))
+                self.end_headers()
+                self.wfile.write(wav)
+        srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), H)
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        try:
+            from murmur.voice import Voice
+            cfg = offline_config(voice_engine="server", voice_speed=1.2, voice_server={
+                "url": f"127.0.0.1:{srv.server_port}", "key": "k1", "voice": "bob"})
+            audio, rate = Voice(cfg).synth("Hello")
+            self.assertEqual((rate, len(audio)), (24000, 24000))
+            path, auth, body = got[0]
+            self.assertEqual((path, auth, body["voice"], body["input"], body["speed"]),
+                             ("/v1/audio/speech", "Bearer k1", "bob", "Hello", 1.2))
+        finally:
+            srv.shutdown()
+            srv.server_close()
+        from murmur import voice as voice_mod
+        v = Voice(offline_config(voice_engine="kokoro"))           # Kokoro not downloaded here: Windows voice
+        calls = []
+        v.windows.pick = lambda lang, chosen="": f"{lang}-voice"
+        v.windows.synth = lambda text, voice, speed=1.0: calls.append(voice) or (np.zeros(10, np.float32), 16000)
+        old, voice_mod.KOKORO_DIR = voice_mod.KOKORO_DIR, self.tmp
+        try:
+            v.synth("Hello there")
+            v.synth("Привет")
+        finally:
+            voice_mod.KOKORO_DIR = old
+        self.assertEqual(calls, ["en-voice", "ru-voice"])
+        self.assertFalse(v.speaking)
+        v.say("Hello")                                         # replies are off: nothing happens
+        self.assertFalse(v.speaking)
+
+    def test_kokoro_text_handling(self):
+        from murmur.kokoro import VOICES, Kokoro, tidy, voice_label
+        self.assertEqual(len(VOICES), 28)
+        self.assertTrue(all(len(h) == 64 for h in VOICES.values()))
+        self.assertEqual(voice_label("bm_george"), "George (British, man)")
+        self.assertEqual(tidy("ðə rˈɛd kˈɑːr"), "ðə ɹˈɛd kˈɑːɹ")
+        self.assertEqual(tidy("nˈaɪnti"), "nˈaɪndi")
+        k = Kokoro.__new__(Kokoro)
+        parts = k.chunks("Short one. " * 80)
+        self.assertTrue(all(len(p) <= 400 for p in parts))
+        self.assertEqual(" ".join(parts), ("Short one. " * 80).strip())
+
+    def test_settings_keep_keys_private(self):
+        from murmur import api as api_mod
+
+        class Ctl:
+            pass
+        c = Ctl()
+        c.cfg = offline_config()
+        c.settings_changed = lambda: None
+        a = api_mod.Api(c)
+        self.assertEqual(a.r_voice_set(engine="server", server={"url": ""})["error"], "Add the speech server's address first")
+        a.r_voice_set(on=True, engine="server", speed=9, server={"url": "127.0.0.1:8880", "key": "secret"})
+        self.assertEqual((c.cfg.get("voice_replies"), c.cfg.get("voice_speed")), (True, 2.0))
+        self.assertEqual(a.r_config()["voice_server"]["key"], "••••••••")
+        a.r_voice_set(engine="server", server={"url": "127.0.0.1:8880", "key": "••••••••"})
+        self.assertEqual(c.cfg.get("voice_server")["key"], "secret")          # masked key keeps the saved one
 
 
 class OwnServer(unittest.TestCase):

@@ -78,6 +78,8 @@ class Controller:
         from .reminders import Reminders
         self.reminders = Reminders(on_due=self._reminder_due)
         self.asker = Asker(cfg, self.llm, self.memory, self.reminders)
+        from .voice import Voice
+        self.voice = Voice(cfg)                # voice replies (off unless you turn them on)
         self.hub = Hub(self)
         self.mouse = MouseButtons(self.hotkeys.mouse_events)
         self.jobs = queue.Queue()
@@ -144,7 +146,8 @@ class Controller:
                 self._gpu_check = (time.time(), v)
             return v
         self.audio_memory = AudioMemory(self.cfg, self.memory, self.stt,
-                                        busy=lambda: self.busy > 0 or self.recorder_active(), gpu_taken=gpu_taken)
+                                        busy=lambda: self.busy > 0 or self.recorder_active(), gpu_taken=gpu_taken,
+                                        quiet=lambda: self.voice.speaking)
         self.audio_memory.start()
         from . import actions
         actions.prefetch()                     # app list for "Murmur, open …" (Store apps take ~2 s to list)
@@ -210,6 +213,7 @@ class Controller:
     def on_start(self, mode):
         self.mode = mode
         self.ui(self.overlay.set_state, "recording", mode, False)   # instant feedback; mic opens in parallel
+        self.voice.stop()                                            # you talk: Murmur stops talking
         self.rec_ctx = winapi.foreground()
         self.recorder.start(on_fail=self._mic_failed)
         if self.model_ready.is_set() and not self.stt.loaded:
@@ -491,6 +495,7 @@ class Controller:
                 if isinstance(answer, dict):
                     answer, action = answer["text"], answer.get("action")
                 self.ui(self.popup.show, answer, "answer", question, action)
+                self.voice.say(answer)
             self.history.add(**dict(entry, style="ask", text=answer, words=len(re.findall(r"\w+", answer)),
                                     total_seconds=round(time.time() - t0, 2)))
             log.info("ask | %.1fs audio | %.2fs total", dur, time.time() - t0)
@@ -642,6 +647,7 @@ class Controller:
             self.memory.stop()
             self.reminders.stop()
             self.audio_memory.stop()
+            self.voice.shutdown()
             try:
                 from . import ocr
                 if ocr._shared:

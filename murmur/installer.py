@@ -131,6 +131,11 @@ class Installer:
         self._reset_total(model)
         return exe
 
+    def _kokoro(self, model):
+        from .kokoro import install
+        from .voice import KOKORO_DIR
+        install(KOKORO_DIR, self._progress(model, "Downloading the natural voice"))
+
     # ------------------------------------------------------------------ the three models
     def _whisper(self, model):
         if self._need_cuda():

@@ -45,7 +45,7 @@ async function refreshState() {
   const n = (S.added || []).length;
   $("#editionLbl").textContent = n ? `${n} module${n > 1 ? "s" : ""} added` : "Empty: add modules";
   const need = { history: "dictation", words: "dictation", timeline: "screen_text", agent: "ask" };
-  const needAny = { models: ["editor", "ask"] };
+  const needAny = { models: ["editor", "ask", "voice_replies"] };
   document.querySelectorAll("#nav button").forEach(b => {
     const id = need[b.dataset.page], any = needAny[b.dataset.page];
     b.parentElement.hidden = (!!id && !(S.added || []).includes(id)) || (!!any && !any.some(x => (S.added || []).includes(x)));
@@ -320,7 +320,9 @@ async function models(main) {
         </div>
         <div class="row end"><button class="primary save">Save</button></div>
       </section>` : `<section><h2>${esc(J.title)}</h2><p class="faint">Not in your Murmur. Add it in Modules first.</p></section>`).join("")}
+      <div id="voiceSlot"></div>
     </div></div>`;
+  if (has("voice_replies")) voiceSlot($("#voiceSlot"));
   main.querySelectorAll("section.src").forEach(sec => {
     const job = sec.dataset.job; let kind = R.jobs[job].spec.kind;
     const $s = q => sec.querySelector(q), status = (t, bad) => { $s(".status").textContent = t; $s(".status").classList.toggle("bad", !!bad); };
@@ -363,6 +365,90 @@ async function models(main) {
       toast(kind === "builtin" ? "Back to built in" : "Saved. Murmur uses your server now"); go("models");
     };
   });
+}
+
+/* the Speaking slot (on the Models page): Windows voices, Kokoro, or your own speech server */
+const VOICE_ENGINES = { windows: "Windows voices", kokoro: "Natural voice (Kokoro)", server: "Your own server" };
+async function voiceSlot(box) {
+  const V = await api("voice");
+  let engine = V.engine;
+  const opts = (list, cur, auto) => `<option value="">${auto}</option>` +
+    list.map(v => `<option value="${esc(v.id)}" ${v.id === cur ? "selected" : ""}>${esc(v.name)}</option>`).join("");
+  const en = V.windows.filter(v => v.lang === "en"), ru = V.windows.filter(v => v.lang === "ru");
+  const speeds = [[0.85, "Slower"], [1, "Normal"], [1.2, "Faster"], [1.4, "Fastest"]];
+  box.innerHTML = `<section class="src" id="voiceSec"><h2>Voice replies</h2>
+      <p class="faint">Murmur reads its answers out loud. Start talking and it stops.</p>
+      <div class="r"><div><span>Read answers out loud</span></div>
+        ${switchEl(V.on, "var(--agent)", 'id="vOn" aria-label="Read answers out loud"')}</div>
+      <div class="seg" role="group" aria-label="Voice">${Object.entries(VOICE_ENGINES).map(([k, t]) =>
+        `<button data-ve="${k}">${t}</button>`).join("")}</div>
+      <div class="srcform" data-for="windows">
+        <p class="faint">Built into Windows, nothing to download. More voices: Windows Settings › Time &amp; language › Speech.</p>
+        <div class="r"><div><span>English voice</span></div><select id="vEn" aria-label="English voice">${opts(en, V.windows_en, en.length ? "Automatic" : "None installed")}</select></div>
+        <div class="r"><div><span>Russian voice</span></div><select id="vRu" aria-label="Russian voice">${opts(ru, V.windows_ru, ru.length ? "Automatic" : "None installed")}</select></div>
+      </div>
+      <div class="srcform" data-for="kokoro">
+        <p class="faint">A small, natural-sounding model that runs on your processor, no graphics memory. English only: Russian answers
+          keep the Windows voice. ${V.kokoro_ready ? "Downloaded." : "A one-time download of about 115 MB."}</p>
+        <div class="r"><div><span>Voice</span></div><select id="vKo" aria-label="Kokoro voice">${V.kokoro_voices.map(v =>
+          `<option value="${v.id}" ${v.id === V.kokoro ? "selected" : ""}>${esc(v.name)}</option>`).join("")}</select></div>
+        <div class="row" ${V.kokoro_ready ? "hidden" : ""}><button class="ghost" id="vGet">Download the voice</button></div>
+      </div>
+      <div class="srcform" data-for="server">
+        <p class="faint">Any speech server that speaks the OpenAI format (/v1/audio/speech), for example a bigger voice model on your own PC.
+          The text of each answer goes to that server.</p>
+        <div class="r"><div><span>Address</span><small>Its address, like http://192.168.1.20:8880</small></div>
+          <input type="text" id="vUrl" value="${esc(V.server.url || "")}" spellcheck="false" aria-label="Speech server address"></div>
+        <div class="r"><div><span>Voice name</span><small>As the server calls it. Empty: its default</small></div>
+          <input type="text" id="vVoice" value="${esc(V.server.voice || "")}" spellcheck="false" aria-label="Voice name"></div>
+        <div class="r"><div><span>Model</span><small>Only if the server asks for one</small></div>
+          <input type="text" id="vModel" value="${esc(V.server.model || "")}" spellcheck="false" aria-label="Speech model"></div>
+        <div class="r"><div><span>Key</span><small>Only if the server asks for one. Stays on this PC.</small></div>
+          <input type="password" id="vKey" value="${esc(V.server.key || "")}" autocomplete="off" aria-label="Speech server key"></div>
+      </div>
+      <div class="r"><div><span>Speed</span></div><select id="vSpeed" aria-label="Speed">${speeds.map(([s, t]) =>
+        `<option value="${s}" ${Math.abs(s - V.speed) < 0.01 ? "selected" : ""}>${t}</option>`).join("")}</select></div>
+      <div class="row"><button class="ghost" id="vTestEn">Hear English</button><button class="ghost" id="vTestRu">Hear Russian</button></div>
+      <p class="status faint" id="vStatus" aria-live="polite"></p>
+      <div class="row end"><button class="primary" id="vSave">Save</button></div></section>`;
+  const status = (t, bad) => { $("#vStatus").textContent = t; $("#vStatus").classList.toggle("bad", !!bad); };
+  const paint = () => {
+    box.querySelectorAll("[data-ve]").forEach(b => b.setAttribute("aria-pressed", b.dataset.ve === engine));
+    box.querySelectorAll("[data-for]").forEach(f => f.hidden = f.dataset.for !== engine);
+  };
+  paint();
+  box.querySelectorAll("[data-ve]").forEach(b => b.onclick = () => { engine = b.dataset.ve; status(""); paint(); });
+  const spec = () => ({ engine, windows_en: $("#vEn").value, windows_ru: $("#vRu").value, kokoro: $("#vKo").value,
+    speed: parseFloat($("#vSpeed").value),
+    server: { url: $("#vUrl").value.trim(), voice: $("#vVoice").value.trim(), model: $("#vModel").value.trim(), key: $("#vKey").value } });
+  const test = async lang => {
+    if (engine === "kokoro" && !V.kokoro_ready && lang === "en") return status("Download the voice first.", true);
+    status("Making the voice…");
+    const r = await api("voice/test", { lang, ...spec() });
+    status(r.error || (engine === "kokoro" && lang === "ru" ? "Russian uses the Windows voice." : ""), !!r.error);
+  };
+  $("#vTestEn").onclick = () => test("en");
+  $("#vTestRu").onclick = () => test("ru");
+  $("#vGet").onclick = async () => {
+    $("#vGet").disabled = true;
+    await api("install", { model: "kokoro" });
+    const tick = async () => {
+      const j = ((await api("install/status")).jobs || {}).kokoro || {};
+      if (j.state === "running") { status(`Downloading… ${Math.round(100 * (j.done || 0) / (j.total || 1))}%`); return setTimeout(tick, 800); }
+      if (j.state === "error") { $("#vGet").disabled = false; return status(j.error || "The download failed. Try again.", true); }
+      toast("Natural voice downloaded"); go("models");
+    };
+    tick();
+  };
+  $("#vSave").onclick = async () => {
+    const s = spec();
+    if (engine === "server" && s.server.url && !/^(https?:\/\/)?(localhost|127\.|\[::1\])/.test(s.server.url) &&
+        !await confirmBox("Send answers to this server?", `The text of Murmur's answers will go to ${s.server.url}. Whoever runs it can read them. Only use servers you trust.`, "Use this server")) return;
+    if (engine === "kokoro" && !V.kokoro_ready) return status("Download the voice first, or pick Windows voices.", true);
+    const r = await api("voice/set", { on: $("#vOn").checked, ...s });
+    if (r.error) return status(r.error, true);
+    toast($("#vOn").checked ? "Voice replies on" : "Voice replies off"); go("models");
+  };
 }
 
 /* ------------------------------------------------------------------ timeline (replaces the Memory page) */

@@ -121,6 +121,13 @@ DEFAULTS = {
     "frames_width": 1600,
     "frames_min_change": 1.5,
     "frames_ocr": True,
+    "voice_replies": False,        # Voice replies module: read answers out loud
+    "voice_engine": "windows",     # windows | kokoro (optional download, English) | server (your own)
+    "voice_windows_en": "",        # a Windows voice id ("" = the first English one)
+    "voice_windows_ru": "",
+    "voice_kokoro": "af_heart",
+    "voice_server": {},            # {url, key, model, voice}: an OpenAI-style /v1/audio/speech server
+    "voice_speed": 1.0,
     "voice_enabled": True,         # Dictation module: hotkeys + mouse buttons + speech model (off = none of it loads)
     "skills_enabled": True,        # Skills module
     "audio_memory": False,         # remember what is SAID in what plays on this PC (text only); its own opt-in          # Full: requests Murmur doesn't know go to your model with Murmur's safe tools         # Full: OCR apps that hide their text (screenshot deleted at once, text kept)

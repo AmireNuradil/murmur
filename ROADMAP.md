@@ -149,7 +149,8 @@ One app, every job is a slot you fill with whatever you want; the built-in choic
   ships no connectors to other companies' apps and doesn't use their names (their terms can forbid it)
 - Each model gets one job and a small context, so small models stay smart and 8 GB of graphics memory is enough
   (higher is optional). Big models on 8 GB: mixture-of-experts with the experts in normal RAM, not per-second swapping
-- Murmur talks back (Windows voices first, a better local voice later)
+- [x] Murmur talks back: Windows voices, optional Kokoro (Apache-2.0; its espeak-ng helper is GPL, downloaded
+  from PyPI only when chosen, never shipped), or your own OpenAI-style speech server. Stops when you talk
 - Extensions anyone can write and share on GitHub, each declaring what it touches (screen, mic, files,
   internet, acting on the PC). Checked ones install normally; unchecked ones need you to accept full
   responsibility after seeing exactly what they can access

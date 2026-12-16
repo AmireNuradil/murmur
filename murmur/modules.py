@@ -74,6 +74,11 @@ MODULES = [
                   "“How much battery do I have, and pause the music”"],
      "cost": "1-6 s per request on the Ask model", "keeps": "Nothing extra",
      "needs": ["ask_model"], "keys": {"agent_tools": True}},
+    {"id": "voice_replies", "pillar": "agent", "name": "Voice replies", "requires": ["ask"],
+     "does": "Murmur reads its answers out loud. A Windows voice by default; a more natural English voice or your own server if you like.",
+     "examples": ["“Murmur, how much battery do I have?” and you hear the answer"],
+     "cost": "About 0.1 s per answer with a Windows voice. Starting to talk stops it",
+     "keeps": "Nothing", "needs": [], "keys": {"voice_replies": True}, "optional": ["kokoro"]},
 ]
 
 # what each model is, and how big
@@ -81,6 +86,7 @@ MODELS_INFO = {
     "whisper": {"name": "Speech recognition (Whisper large-v3-turbo)", "size_gb": 1.6},
     "editor": {"name": "Cleanup model (murmur-editor 1.5B)", "size_gb": 1.1},
     "ask_model": {"name": "Ask model (qwen3.5 9B, uses your Ollama copy if you have one)", "size_gb": 6.6},
+    "kokoro": {"name": "Natural English voice (Kokoro, runs on the CPU)", "size_gb": 0.116},
 }
 
 
@@ -221,7 +227,14 @@ def models_status(cfg, llm=None):
     return {"whisper": whisper(),
             "editor": sources.external(cfg, "editor") or any(t.split(":")[0] == editor.split(":")[0] for t in tags),
             "ask_model": any(t.split(":")[0] == ask.split(":")[0] and (t.split(":")[1:] == ask.split(":")[1:] or ":" not in ask)
-                             for t in tags) or user_has_ask or sources.external(cfg, "ask")}
+                             for t in tags) or user_has_ask or sources.external(cfg, "ask"),
+            "kokoro": kokoro_ready()}
+
+
+def kokoro_ready():
+    from .kokoro import installed
+    from .voice import KOKORO_DIR
+    return installed(KOKORO_DIR)
 
 
 def snapshot(cfg, llm=None):
