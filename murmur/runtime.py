@@ -21,6 +21,20 @@ from .config import DATA
 
 log = logging.getLogger(__name__)
 
+
+def use_windows_certificates():
+    """Check download servers against Windows' own certificate store, like browsers and pip do. Antivirus
+    and company networks that inspect secure connections add their certificate there; Python's built-in
+    list doesn't have it, and downloads would fail with "self-signed certificate in chain"."""
+    try:
+        import truststore
+        truststore.inject_into_ssl()
+    except Exception as e:
+        log.debug("Windows certificate store not used: %s", e)
+
+
+use_windows_certificates()
+
 RUNTIME = os.path.join(DATA, "runtime")
 CUDA_DIR = os.path.join(DATA, "cuda")                       # stt.py looks here first
 CUDA_DLLS = ("cublas64_12.dll", "cublasLt64_12.dll", "cudart64_12.dll")

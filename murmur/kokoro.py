@@ -91,6 +91,8 @@ def _fetch(url, sha, dest, progress, base):
 
 def install(folder, progress=lambda done, total: None):
     """Download Kokoro, its English voices and espeak-ng into `folder` (about 115 MB)."""
+    from .runtime import use_windows_certificates
+    use_windows_certificates()                           # antivirus / company networks inspect downloads
     total = MODEL[2] + ESPEAK[2] + len(VOICES) * VOICE_BYTES + 3_000
     done = [0]
     step = lambda n: progress(min(n, total - 1), total)
@@ -177,6 +179,23 @@ class Espeak:
         return re.sub(r"\s+([.,!?;:…])", r"\1", " ".join(o.strip() for o in out if o.strip())).strip()
 
 
+def chunks(text, limit=400, first=100):
+    """Sentences grouped so each stays under Kokoro's 510-token limit. The first piece is short, so
+    speaking can start sooner while the rest is being made."""
+    out, cur = [], ""
+    for s in re.split(r"(?<=[.!?…])\s+", text.strip()):
+        cap = first if not out else limit
+        if cur and len(cur) + len(s) > cap:
+            out.append(cur)
+            cur = ""
+        cur = (cur + " " + s).strip()
+        while len(cur) > limit:                          # one very long sentence: split at a space
+            cut = cur.rfind(" ", 0, limit)
+            out.append(cur[:cut if cut > 0 else limit])
+            cur = cur[cut if cut > 0 else limit:].strip()
+    return out + ([cur] if cur else [])
+
+
 # ---------------------------------------------------------------------- the model
 class Kokoro:
     def __init__(self, folder):
@@ -202,18 +221,7 @@ class Kokoro:
         return [self.vocab[c] for c in phonemes if c in self.vocab]
 
     def chunks(self, text, limit=400):
-        """Sentences grouped so each stays under Kokoro's 510-token limit."""
-        out, cur = [], ""
-        for s in re.split(r"(?<=[.!?…])\s+", text.strip()):
-            if cur and len(cur) + len(s) > limit:
-                out.append(cur)
-                cur = ""
-            cur = (cur + " " + s).strip()
-            while len(cur) > limit:                      # one very long sentence: split at a space
-                cut = cur.rfind(" ", 0, limit)
-                out.append(cur[:cut if cut > 0 else limit])
-                cur = cur[cut if cut > 0 else limit:].strip()
-        return out + ([cur] if cur else [])
+        return chunks(text, limit)
 
     def synth(self, text, voice="af_heart", speed=1.0):
         style_bank = self.voice(voice)

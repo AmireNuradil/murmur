@@ -262,19 +262,47 @@ class Voice:
         gen = self._gen
         threading.Thread(target=self._say, args=(text, gen), daemon=True, name="voice").start()
 
-    def _say(self, text, gen):
-        try:
-            t = time.time()
-            audio, rate = self.synth(text)
-            if gen != self._gen:
+    def pieces(self, text):
+        """The answer as audio, piece by piece: Kokoro speaks the first sentence while it makes the rest."""
+        if self.cfg.get("voice_engine") == "kokoro" and language(text) == "en":
+            from .kokoro import chunks
+            parts = chunks(text)
+            if len(parts) > 1:
+                for part in parts:
+                    yield self.synth(part, "en")
                 return
-            log.info("Voice: %.1f s of speech made in %.2f s", len(audio) / rate, time.time() - t)
+        yield self.synth(text)
+
+    def _say(self, text, gen):
+        import queue
+        q, t0 = queue.Queue(maxsize=2), time.time()
+
+        def make():
+            try:
+                for piece in self.pieces(text):
+                    if gen != self._gen:
+                        break
+                    q.put(piece)
+            except Exception as e:
+                log.warning("Voice reply failed: %s", e)
+            q.put(None)
+        threading.Thread(target=make, daemon=True, name="voice-make").start()
+        try:
             import sounddevice as sd
-            self.speaking = True
-            sd.play(audio, rate)
-            end = time.time() + len(audio) / rate + 0.3
-            while time.time() < end and gen == self._gen:
-                time.sleep(0.05)
+            first = True
+            while gen == self._gen:
+                piece = q.get()
+                if piece is None:
+                    break
+                audio, rate = piece
+                if first:
+                    log.info("Voice: speaking after %.2f s", time.time() - t0)
+                    first = False
+                self.speaking = True
+                sd.play(audio, rate)
+                end = time.time() + len(audio) / rate + 0.05
+                while time.time() < end and gen == self._gen:
+                    time.sleep(0.03)
             if gen != self._gen:
                 sd.stop()
         except Exception as e:

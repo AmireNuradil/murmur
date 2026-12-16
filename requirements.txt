@@ -5,6 +5,7 @@ pystray
 pillow
 psutil
 requests
+truststore
 nvidia-cublas-cu12
 nvidia-cudnn-cu12==9.*
 soundcard

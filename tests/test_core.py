@@ -882,6 +882,13 @@ class VoiceReplies(unittest.TestCase):
         parts = k.chunks("Short one. " * 80)
         self.assertTrue(all(len(p) <= 400 for p in parts))
         self.assertEqual(" ".join(parts), ("Short one. " * 80).strip())
+        self.assertLessEqual(len(parts[0]), 100)                     # first piece short: speaks sooner
+        from murmur.voice import Voice
+        v = Voice(offline_config(voice_engine="kokoro"))
+        v.synth = lambda text, lang=None: (text, 0)
+        self.assertEqual([p[0] for p in v.pieces("One. Two.")], ["One. Two."])
+        self.assertGreater(len(list(v.pieces("A sentence here. " * 30))), 2)
+        self.assertEqual(len(list(v.pieces("Привет. " * 30))), 1)               # Russian: Windows voice, one go
 
     def test_settings_keep_keys_private(self):
         from murmur import api as api_mod
