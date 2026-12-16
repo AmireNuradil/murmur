@@ -28,7 +28,7 @@ function when(ts) {
   return d.toLocaleDateString("en-GB", { day: "numeric", month: "short" }) + " " + t;
 }
 const appName = a => ({ "chrome.exe": "Chrome", "msedge.exe": "Edge", "whatsapp.root.exe": "WhatsApp", "telegram.exe": "Telegram",
-  "code.exe": "VS Code", "claude.exe": "Claude", "winword.exe": "Word", "discord.exe": "Discord", "murmur": "Murmur" }[a] ||
+  "code.exe": "VS Code", "claude.exe": "Claude", "chatgpt.exe": "ChatGPT", "winword.exe": "Word", "discord.exe": "Discord", "murmur": "Murmur" }[a] ||
   (a || "").replace(/\.exe$/, "").replace(/^\w/, c => c.toUpperCase()));
 const switchEl = (checked, color, attrs = "") =>
   `<label class="switch" style="--c:${color}"><input type="checkbox" ${checked ? "checked" : ""} ${attrs}><span></span></label>`;
@@ -57,7 +57,7 @@ function go(p) {
   page = p;
   document.querySelectorAll("#nav button").forEach(b => b.setAttribute("aria-current", b.dataset.page === p ? "page" : "false"));
   const main = $("#main"); main.innerHTML = ""; main.scrollTop = 0;
-  ({ home, modules, timeline, history, words, agent, settings }[p] || home)(main, at).catch(e => { if (e.message !== "offline") main.innerHTML = `<p class="empty">Couldn't load this page: ${esc(e.message)}</p>`; });
+  ({ home, modules, timeline, history, words, agent, settings, share }[p] || home)(main, at).catch(e => { if (e.message !== "offline") main.innerHTML = `<p class="empty">Couldn't load this page: ${esc(e.message)}</p>`; });
 }
 
 /* ------------------------------------------------------------------ home */
@@ -98,6 +98,7 @@ async function home(main) {
       <div><strong>${st.words.toLocaleString()}</strong><span>words since you started</span></div>
       <div><strong>${st.wpm || "–"}</strong><span>words a minute when you talk</span></div>
       <div><strong>${st.saved_minutes} min</strong><span>saved compared with typing</span></div>
+      ${total ? `<button class="ghost" data-goto="share">Share your week</button>` : ""}
     </div>` : ""}
     <div class="say">${parts.map(([p, mid, title, body]) => has(mid)
       ? `<section style="--c:${PILLAR_COLOR[p]}"><h3>${title}</h3>${body}</section>`
@@ -538,6 +539,138 @@ function wireAsk() {
     Object.assign(t, { a: r.text || r.error || "", buttons: r.buttons, seconds: r.seconds }); paint();
     if (r.timeline) go("timeline:" + Math.round(r.timeline));
   };
+}
+
+/* ------------------------------------------------------------------ share card: numbers only, drawn here, never uploaded */
+const CARD = { period: "week", format: "post", langs: true, apps: false, link: false, data: null };
+const LANG_NAMES = { en: "English", ru: "Russian", kk: "Kazakh", de: "German", fr: "French", es: "Spanish", uk: "Ukrainian", tr: "Turkish" };
+const TYPING_WPM = 40;                       // average typing speed, the same baseline as "time saved"
+const andList = a => a.length < 2 ? a.join("") : a.slice(0, -1).join(", ") + " and " + a[a.length - 1];
+async function share(main) {
+  main.innerHTML = `<div class="page wide"><header><h1>Share your ${CARD.period}</h1>
+      <p class="mute">An image with your numbers only. No dictated words, no window titles. It stays on this PC until you post it.</p></header>
+    <div class="share">
+      <div class="card-wrap"><canvas id="card" role="img"></canvas></div>
+      <div class="share-side">
+        <div class="seg" role="group" aria-label="Period"><button data-period="week">This week</button><button data-period="month">This month</button></div>
+        <div class="seg" role="group" aria-label="Shape"><button data-format="post">Post</button><button data-format="story">Story</button></div>
+        <div class="rows">
+          <div class="r"><div><span>Languages</span><small>Which languages you talked in</small></div>${switchEl(CARD.langs, "var(--voice)", 'data-opt="langs" aria-label="Show languages"')}</div>
+          <div class="r"><div><span>Apps</span><small>Your top three apps, by name</small></div>${switchEl(CARD.apps, "var(--voice)", 'data-opt="apps" aria-label="Show apps"')}</div>
+          <div class="r"><div><span>Link to Murmur</span><small>Its GitHub page, so people can get it</small></div>${switchEl(CARD.link, "var(--voice)", 'data-opt="link" aria-label="Show the link to Murmur"')}</div>
+        </div>
+        <div class="row"><button class="primary" id="copyImg">Copy image</button><button class="ghost" id="saveImg">Save image</button></div>
+        <p class="faint" id="saved" hidden></p>
+      </div></div></div>`;
+  const paint = async () => {
+    main.querySelectorAll("[data-period]").forEach(b => b.setAttribute("aria-pressed", b.dataset.period === CARD.period));
+    main.querySelectorAll("[data-format]").forEach(b => b.setAttribute("aria-pressed", b.dataset.format === CARD.format));
+    main.querySelector("h1").textContent = `Share your ${CARD.period}`;
+    CARD.data = await api("share?period=" + CARD.period);
+    drawCard($("#card"), CARD.data, CARD);
+    const empty = !CARD.data.words;
+    $("#copyImg").disabled = $("#saveImg").disabled = empty;
+  };
+  main.querySelectorAll("[data-period]").forEach(b => b.onclick = () => { CARD.period = b.dataset.period; paint(); });
+  main.querySelectorAll("[data-format]").forEach(b => b.onclick = () => { CARD.format = b.dataset.format; paint(); });
+  main.querySelectorAll("[data-opt]").forEach(el => el.onchange = () => { CARD[el.dataset.opt] = el.checked; drawCard($("#card"), CARD.data, CARD); });
+  const png = () => $("#card").toDataURL("image/png").split(",")[1];
+  $("#copyImg").onclick = async () => toast(await window.pywebview.api.copy_png(png()) ? "Copied. Paste it into any chat or post" : "Couldn't use the clipboard. Try again");
+  $("#saveImg").onclick = async () => {
+    const path = await window.pywebview.api.save_png(png());
+    const p = $("#saved"); p.hidden = false;
+    p.innerHTML = `Saved to Pictures\\Murmur. <button class="ghost small" id="showSaved">Show in folder</button>`;
+    $("#showSaved").onclick = () => window.pywebview.api.show_file(path);
+    toast("Image saved");
+  };
+  await paint();
+}
+
+function drawCard(cv, d, o) {
+  const W = 1080, H = o.format === "story" ? 1920 : 1350, story = o.format === "story";
+  cv.width = W; cv.height = H;
+  const x = cv.getContext("2d");
+  const C = { night: "#171d2e", line: "#33405f", ink: "#edf1fa", mute: "#9aa6c2", faint: "#6c7896", bar: "#5b86f0", today: "#edf1fa" };
+  const F = (w, px, fam = "Display") => `${w} ${px}px "Segoe UI Variable ${fam}", "Segoe UI", sans-serif`;
+  const n = v => v.toLocaleString("en-GB");
+  x.fillStyle = C.night; x.fillRect(0, 0, W, H);
+  const M = 84;                                                  // outer margin
+  // brand: the same waveform mark as the app
+  x.save(); x.translate(M, 92); x.scale(1.5, 1.5);
+  x.strokeStyle = "#7aa2ff"; x.lineWidth = 2.6; x.lineJoin = x.lineCap = "round";
+  x.stroke(new Path2D("M2 12h4l3-7 4 14 4-18 4 22 4-16 3 9 3-4h7")); x.restore();
+  x.fillStyle = C.ink; x.font = F(600, 40); x.textBaseline = "middle"; x.fillText("Murmur", M + 76, 110);
+  const days = d.days, first = new Date(days[0].date + "T12:00"), last = new Date(days[days.length - 1].date + "T12:00");
+  const range = first.getMonth() === last.getMonth()
+    ? `${first.getDate()}–${last.getDate()} ${last.toLocaleDateString("en-GB", { month: "long" })}`
+    : `${first.toLocaleDateString("en-GB", { day: "numeric", month: "short" })} – ${last.toLocaleDateString("en-GB", { day: "numeric", month: "short" })}`;
+  x.textAlign = "right"; x.fillStyle = C.mute; x.font = F(500, 30, "Text"); x.fillText(range, W - M, 110); x.textAlign = "left";
+  cv.setAttribute("aria-label", `Murmur, ${range}: ${n(d.words)} words spoken, ${d.wpm} words a minute, ${d.saved_minutes} minutes saved.`);
+  if (!d.words) {
+    x.fillStyle = C.ink; x.font = F(600, 64); x.fillText(`No dictations this ${d.period} yet.`, M, H / 2 - 40);
+    x.fillStyle = C.mute; x.font = F(400, 34, "Text"); x.fillText("Talk to Murmur a little, then come back.", M, H / 2 + 40);
+    return;
+  }
+  // hero
+  let y = story ? 420 : 330;
+  x.textBaseline = "alphabetic"; x.fillStyle = C.ink;
+  let hero = story ? 230 : 200;                                  // shrink very big numbers to fit
+  do { x.font = F(600, hero); hero -= 10; } while (x.measureText(n(d.words)).width > W - 2 * M && hero > 80);
+  x.fillText(n(d.words), M - 8, y);
+  y += 72; x.fillStyle = C.mute; x.font = F(400, 44, "Text");
+  x.fillText(`words I said instead of typing this ${d.period}`, M, y);
+  const extra = [];
+  const langs = Object.keys(d.languages || {});
+  if (o.langs && langs.length) extra.push("in " + andList(langs.map(l => LANG_NAMES[l] || l.toUpperCase())));
+  if (o.apps && d.apps.length) extra.push("mostly in " + andList(d.apps.map(appName)));
+  x.font = F(400, 36, "Text"); x.fillStyle = C.faint;
+  const lines = x.measureText(extra.join(", ")).width <= W - 2 * M ? [extra.join(", ")] : extra;   // too long: one per line
+  lines.forEach(t => { y += 52; x.fillText(t, M, y, W - 2 * M); });
+  // figures
+  const figs = [];
+  if (d.wpm) figs.push([String(d.wpm), "words a minute when I talk"]);
+  if (d.wpm > TYPING_WPM) figs.push([`${(d.wpm / TYPING_WPM).toFixed(1)}×`, `faster than typing (${TYPING_WPM} wpm)`]);
+  if (d.saved_minutes) figs.push([d.saved_minutes >= 120 ? `${(d.saved_minutes / 60).toFixed(1)} h` : `${d.saved_minutes} min`, "of typing saved"]);
+  if (d.streak > 1) figs.push([`${d.streak} days`, "in a row"]);
+  // waveform: one capsule per day, length = words that day (the app's own Home chart)
+  const rowH = story ? 180 : 150, rows = Math.ceil(Math.min(4, figs.length) / 2);
+  const fy = H - (story ? 270 : 230) - (rows - 1) * rowH;              // first row of figures
+  const top = y + (story ? 140 : 96), ht = Math.max(160, Math.min(story ? 640 : 340, fy - 150 - top)), mid = top + ht / 2;
+  const slot = (W - 2 * M) / days.length, bw = Math.min(days.length > 10 ? 18 : 64, slot * 0.62);
+  const max = Math.max(1, ...days.map(v => v.words)), peak = days.findIndex(v => v.words === max);
+  x.strokeStyle = C.line; x.setLineDash([6, 8]); x.lineWidth = 2;
+  x.beginPath(); x.moveTo(M, mid); x.lineTo(W - M, mid); x.stroke(); x.setLineDash([]);
+  days.forEach((v, i) => {
+    const cx = M + slot * i + slot / 2, h = Math.max(bw * 0.35, v.words / max * ht);
+    x.fillStyle = i === days.length - 1 ? C.today : v.words ? C.bar : C.line;
+    x.beginPath(); x.roundRect(cx - bw / 2, mid - h / 2, bw, h, bw / 2); x.fill();
+  });
+  // labels: the peak's number, and the days under the chart
+  const pcx = M + slot * peak + slot / 2, ph = Math.max(bw * 0.35, ht);
+  x.fillStyle = C.ink; x.font = F(600, 30, "Text"); x.textAlign = peak === 0 ? "left" : peak === days.length - 1 ? "right" : "center";
+  x.fillText(`${n(max)} words`, peak === 0 ? pcx - bw / 2 : peak === days.length - 1 ? pcx + bw / 2 : pcx, mid - ph / 2 - 22);
+  x.font = F(500, 26, "Text"); x.fillStyle = C.faint;
+  days.forEach((v, i) => {
+    const end = days.length - 1, weekly = (end - i) % 7 === 0 && i > 3;     // every 7 days back from today, clear of the first label
+    const show = days.length <= 10 || i === 0 || i === end || weekly;
+    if (!show) return;
+    const lbl = i === days.length - 1 ? "Today" : days.length <= 10 ? v.day : new Date(v.date + "T12:00").getDate();
+    x.textAlign = days.length > 10 && i === 0 ? "left" : days.length > 10 && i === days.length - 1 ? "right" : "center";
+    const cx = M + slot * i + slot / 2;
+    x.fillText(lbl, x.textAlign === "left" ? cx - bw / 2 : x.textAlign === "right" ? cx + bw / 2 : cx, top + ht + 56);
+  });
+  x.textAlign = "left";
+  const colW = (W - 2 * M) / 2;
+  figs.slice(0, 4).forEach(([big, small], i) => {
+    const fx = M + (i % 2) * colW, yy = fy + Math.floor(i / 2) * rowH;
+    x.fillStyle = C.ink; x.font = F(600, 76); x.fillText(big, fx, yy);
+    x.fillStyle = C.mute; x.font = F(400, 30, "Text"); x.fillText(small, fx, yy + 48);
+  });
+  // footer
+  x.strokeStyle = C.line; x.lineWidth = 2; x.beginPath(); x.moveTo(M, H - 150); x.lineTo(W - M, H - 150); x.stroke();
+  x.fillStyle = C.mute; x.font = F(400, 30, "Text");
+  x.fillText("Murmur turns speech into text on my own PC. Nothing leaves it.", M, H - 92);
+  if (o.link) { x.fillStyle = C.ink; x.font = F(600, 30, "Text"); x.fillText("github.com/AmireNuradil/murmur", M, H - 48); }
 }
 
 /* ------------------------------------------------------------------ first run */

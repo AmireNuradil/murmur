@@ -448,6 +448,10 @@ class Api:
         self._actions = {}
         return {"ok": True, "text": res if isinstance(res, str) else ""}
 
+    # ------------------------------------------------------------------ shareable stats (numbers only, never text)
+    def r_share(self, period="week"):
+        return share_stats(self.ctl.history.all(), period)
+
     # ------------------------------------------------------------------ misc
     def r_action(self, name, **kw):
         c = self.ctl
@@ -464,3 +468,44 @@ class Api:
         else:
             return {"error": "unknown action"}
         return self.r_state()
+
+
+def share_stats(entries, period="week", today=None):
+    """What the share card shows. Only counts: no dictated text, no window titles. App names are included
+    for the card's opt-in "Show my apps" switch."""
+    import collections
+    today = today or datetime.date.today()
+    n_days = 30 if period == "month" else 7
+    first = today - datetime.timedelta(days=n_days - 1)
+    items = [e for e in entries if e.get("mode") != "command" and e.get("style") != "ask" and e.get("ts")]
+    if items and period == "month":       # new users: the month starts on their first dictation, not with empty days
+        first = max(first, min(today - datetime.timedelta(days=6), datetime.date.fromtimestamp(min(e["ts"] for e in items))))
+        n_days = (today - first).days + 1
+    per_day = collections.OrderedDict((first + datetime.timedelta(days=i), 0) for i in range(n_days))
+    words = secs = n = 0
+    langs, apps = collections.Counter(), collections.Counter()
+    for e in items:
+        d = datetime.date.fromtimestamp(e["ts"])
+        if d in per_day:
+            w = int(e.get("words", 0))
+            per_day[d] += w
+            words += w
+            secs += float(e.get("duration", 0) or 0)
+            n += 1
+            if e.get("language"):
+                langs[e["language"]] += w
+            if e.get("app"):
+                apps[e["app"]] += w
+    active = {datetime.date.fromtimestamp(e["ts"]) for e in items}
+    streak, d = 0, today if today in active else today - datetime.timedelta(days=1)
+    while d in active:
+        streak += 1
+        d -= datetime.timedelta(days=1)
+    total_words = sum(int(e.get("words", 0)) for e in items)
+    return {"period": period if period == "month" else "week", "words": words, "dictations": n,
+            "wpm": round(words / (secs / 60)) if secs > 3 else 0,
+            "saved_minutes": max(0, round(words / 40 - secs / 60)),
+            "streak": streak, "total_words": total_words,
+            "days": [{"date": k.isoformat(), "day": k.strftime("%a"), "words": v} for k, v in per_day.items()],
+            "languages": {k: p for k, p in ((k, round(v / words * 100)) for k, v in langs.most_common(3)) if p} if words else {},
+            "apps": [a for a, _ in apps.most_common(3)]}

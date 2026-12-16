@@ -5,6 +5,7 @@ Fast and offline (no microphone, no GPU, nothing opened on screen, nothing writt
 """
 import datetime
 import importlib
+import json
 import os
 import pkgutil
 import shutil
@@ -715,6 +716,29 @@ class AppPages(TempDir):
         self.api.goto = "timeline:123"
         self.assertEqual(self.api.r_nav(), {"page": "timeline:123"})
         self.assertEqual(self.api.r_nav(), {"page": None})
+
+
+class ShareCard(unittest.TestCase):
+    def test_numbers_only(self):
+        import datetime as _dt
+        from murmur.api import share_stats
+        today = _dt.date(2026, 12, 16)
+        at = lambda days_ago, h=12: time.mktime((today - _dt.timedelta(days=days_ago)).timetuple()) + h * 3600
+        e = [{"ts": at(0), "words": 100, "duration": 40, "language": "en", "app": "chrome.exe", "text": "secret plan", "raw": "secret"},
+             {"ts": at(1), "words": 50, "duration": 20, "language": "ru", "app": "telegram.exe", "text": "Привет, Борис"},
+             {"ts": at(2), "words": 30, "duration": 10, "language": "en", "app": "chrome.exe", "text": "x"},
+             {"ts": at(0), "words": 9, "duration": 3, "mode": "command", "text": "make it formal"},
+             {"ts": at(20), "words": 70, "duration": 30, "language": "en", "app": "code.exe", "text": "old"}]
+        w = share_stats(e, "week", today)
+        self.assertEqual((w["words"], w["dictations"], w["streak"]), (180, 3, 3))
+        self.assertEqual([d["words"] for d in w["days"]], [0, 0, 0, 0, 30, 50, 100])
+        self.assertEqual(w["apps"][0], "chrome.exe")
+        self.assertEqual(w["languages"], {"en": 72, "ru": 28})
+        self.assertNotIn("secret", json.dumps(w, ensure_ascii=False))       # no dictated text, ever
+        self.assertNotIn("Борис", json.dumps(w, ensure_ascii=False))
+        m = share_stats(e, "month", today)                                   # used for 21 days: starts there
+        self.assertEqual((len(m["days"]), m["words"]), (21, 250))
+        self.assertEqual(share_stats([], "month", today)["words"], 0)
 
 
 class Privacy(unittest.TestCase):

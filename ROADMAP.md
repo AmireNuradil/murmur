@@ -124,7 +124,7 @@ that aren't installed. Idle CPU 3.5% -> 0.8% of one core.
 - [x] Timeline inside the app (scrub, search, delete an hour or day); voice and tray open it at a moment
 - [x] Words page (dictionary, snippets, per-app styles) and full Settings: everything moved out of the old window
 - [x] Type to Murmur on Home (same as "Murmur, …", with action buttons)
-- [ ] Shareable stats card
+- [x] Shareable stats card (week or month, post or story; numbers only; copy or save)
 - [ ] Installer (last)
 
 ## Order and checkpoints

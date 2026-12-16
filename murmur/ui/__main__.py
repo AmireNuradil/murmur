@@ -82,6 +82,47 @@ class Bridge:
         r.destroy()
         return True
 
+    def save_png(self, b64, folder=None):
+        """Save the share card to Pictures\\Murmur. Returns the file's path."""
+        import base64
+        import datetime
+        folder = folder or os.path.join(os.path.expanduser("~"), "Pictures", "Murmur")
+        os.makedirs(folder, exist_ok=True)
+        path = os.path.join(folder, datetime.datetime.now().strftime("murmur-stats-%Y%m%d-%H%M%S.png"))
+        with open(path, "wb") as f:
+            f.write(base64.b64decode(b64))
+        return path
+
+    def copy_png(self, b64):
+        """Put the share card on the clipboard as an image (paste it into any chat or post)."""
+        import base64
+        import io
+        from PIL import Image
+        img = Image.open(io.BytesIO(base64.b64decode(b64))).convert("RGB")
+        bmp = io.BytesIO()
+        img.save(bmp, "BMP")
+        data = bmp.getvalue()[14:]                      # a DIB is a BMP without its file header
+        k32, u32 = ctypes.windll.kernel32, ctypes.windll.user32
+        k32.GlobalAlloc.restype = ctypes.c_void_p
+        k32.GlobalLock.restype = ctypes.c_void_p
+        k32.GlobalLock.argtypes = k32.GlobalUnlock.argtypes = [ctypes.c_void_p]
+        u32.SetClipboardData.argtypes = [ctypes.c_uint, ctypes.c_void_p]
+        h = k32.GlobalAlloc(0x0002, len(data))          # GMEM_MOVEABLE
+        ctypes.memmove(k32.GlobalLock(h), data, len(data))
+        k32.GlobalUnlock(h)
+        if not u32.OpenClipboard(None):
+            return False
+        try:
+            u32.EmptyClipboard()
+            return bool(u32.SetClipboardData(8, h))     # CF_DIB; Windows owns the memory now
+        finally:
+            u32.CloseClipboard()
+
+    def show_file(self, path):
+        if path and os.path.exists(path):
+            subprocess.Popen(["explorer", "/select,", os.path.normpath(path)])
+        return True
+
     def open_path(self, path):
         if path and os.path.exists(path):
             os.startfile(path)

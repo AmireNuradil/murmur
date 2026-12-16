@@ -117,6 +117,9 @@ closed, and talks to the running Murmur through a private local connection (127.
 is reachable from the network).
 - **Home**: type to Murmur (the same as saying "Murmur, …": open things, reminders, files, questions, with
   buttons like Open / Show in folder), your week as a waveform, words per minute, time saved vs. typing
+- **Share your week** (button on Home): a card with your words, speed, time saved and streak, as a post or a
+  story, for the week or the month. Numbers only, never what you said; apps, languages and the link are
+  switches (apps and link start off). Copy it straight into a chat, or save it to Pictures\Murmur
 - **Modules**: one app, you choose what it does, in three parts. **Voice** (dictation, AI cleanup, spelling names
   from the screen), **Memory** (screen memory, reading every app, screenshots + Timeline, audio memory) and
   **Agent** (Ask Murmur, skills, agent). Each card shows what it costs and what it keeps. Murmur checks the PC
