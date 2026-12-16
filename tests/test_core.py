@@ -741,6 +741,42 @@ class ShareCard(unittest.TestCase):
         self.assertEqual(share_stats([], "month", today)["words"], 0)
 
 
+class Installed(unittest.TestCase):
+    def test_ollama_files_this_pc_needs(self):
+        from murmur.runtime import ollama_members
+        names = ["ollama.exe", "lib/ollama/", "lib/ollama/ggml-base.dll", "lib/ollama/ggml-cpu-haswell.dll",
+                 "lib/ollama/cuda_v12/ggml-cuda.dll", "lib/ollama/cuda_v12/cublasLt64_12.dll",
+                 "lib/ollama/cuda_v12/cudart64_12.dll", "lib/ollama/cuda_v13/ggml-cuda.dll",
+                 "lib/ollama/rocm/ggml-hip.dll", "lib/ollama/vulkan/ggml-vulkan.dll"]
+        self.assertEqual(ollama_members(names, gpu=False),
+                         ["ollama.exe", "lib/ollama/ggml-base.dll", "lib/ollama/ggml-cpu-haswell.dll"])
+        self.assertEqual(ollama_members(names, gpu=True)[-1], "lib/ollama/cuda_v12/ggml-cuda.dll")   # cuBLAS is shared
+        self.assertEqual(len(ollama_members(names, gpu=True)), 4)
+
+    def test_parts_start_as_modules(self):
+        from murmur.launch import command, shortcut_target
+        cmd = command("ui", "timeline:5")
+        self.assertTrue(cmd[0].lower().endswith(("pythonw.exe", "python.exe")))
+        self.assertEqual(cmd[1:], ["-m", "murmur.ui", "timeline:5"])
+        self.assertEqual(shortcut_target()[1], "-m murmur")
+
+    def test_installer_choice_seeds_new_config(self):
+        from murmur import config as cm
+        with tempfile.TemporaryDirectory() as d:
+            old = cm.ROOT, cm.CONFIG_PATH, cm.DATA, cm.MODELS
+            try:
+                cm.ROOT, cm.DATA, cm.MODELS, cm.CONFIG_PATH = d, d, os.path.join(d, "m"), os.path.join(d, "config.json")
+                with open(os.path.join(d, "setup_choices.json"), "w") as f:
+                    f.write('{"start_with_windows": false, "llm_url": "http://evil"}')
+                c = cm.Config()
+                self.assertIs(c.get("start_with_windows"), False)
+                self.assertNotEqual(c.get("llm_url"), "http://evil")          # only the installer's own choices
+                c.update(start_with_windows=True)
+                self.assertIs(cm.Config().get("start_with_windows"), True)   # used once, then your setting wins
+            finally:
+                cm.ROOT, cm.CONFIG_PATH, cm.DATA, cm.MODELS = old
+
+
 class Privacy(unittest.TestCase):
     """Nothing personal may ever reach the public repo."""
     def _tracked(self):

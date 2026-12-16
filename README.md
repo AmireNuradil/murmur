@@ -138,6 +138,19 @@ Everything is in the app now; the older settings window is still in the tray as 
 
 Rebuild everything: `train/make_data.py` → `train/run_v4.py <murmur folder>` (needs a CUDA GPU, ~80 min on 8 GB, plus a llama.cpp clone in `train/llama.cpp`).
 
+
+## Building the installer
+
+```
+.venv\Scripts\python packaging\build.py
+```
+
+Makes `build\Murmur` (Murmur with its own Python, about 370 MB before compression), runs a hidden self-test on
+it, then `build\MurmurSetup-<version>.exe` if [Inno Setup 6](https://jrsoftware.org/isinfo.php) is installed.
+The Setup installs per user (no administrator rights) into `%LOCALAPPDATA%\Programs\Murmur`; your data lives in
+`%LOCALAPPDATA%\Murmur`. Nothing big is bundled: the speech model, NVIDIA's CUDA files (NVIDIA PCs only) and
+Ollama (only if this PC has none, and only the files it needs) download when you add the module that needs them.
+
 ## Files
 - `data/config.json`: all settings (the app edits this)
 - `data/api.json`: port and token of the app's private connection (recreated at every start)

@@ -126,6 +126,15 @@ that aren't installed. Idle CPU 3.5% -> 0.8% of one core.
 - [x] Type to Murmur on Home (same as "Murmur, …", with action buttons)
 - [x] Shareable stats card (week or month, post or story; numbers only; copy or save)
 - [ ] Installer (last)
+  - [x] Installable folder (packaging/build.py): Murmur's own isolated Python (python.org's signed pythonw,
+        so antivirus doesn't flag it the way PyInstaller one-file builds are; Kaspersky deleted one in testing),
+        no CUDA bundled, data in %LOCALAPPDATA%\Murmur, a hidden self-test after every build
+  - [x] Engines on demand (runtime.py): NVIDIA's CUDA files only on NVIDIA PCs (530 MB, checksum-verified);
+        Ollama only if missing, and only the files this PC needs (30 MB on CPU, 470 MB on NVIDIA, not 1.7 GB)
+  - [x] Setup script (packaging/murmur.iss): per-user, no admin, Start menu, Start with Windows choice,
+        uninstall asks whether to delete your data
+  - [ ] Build MurmurSetup.exe (needs Inno Setup) and test install, update and uninstall
+  - [ ] Sign the installer (a code-signing certificate makes SmartScreen trust it)
 
 ## Order and checkpoints
 1. Phase 1 (about a day) -> test: Prompt mode output on 10 real dictations with vs. without context.

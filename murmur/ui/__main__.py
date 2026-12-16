@@ -61,8 +61,8 @@ class Bridge:
         if os.path.exists(STARTUP_LNK):
             os.startfile(STARTUP_LNK)
         else:
-            subprocess.Popen([sys.executable.replace("python.exe", "pythonw.exe"), "-m", "murmur"], cwd=ROOT,
-                             creationflags=0x08000000)
+            from murmur.launch import CWD, command
+            subprocess.Popen(command(), cwd=CWD, creationflags=0x08000000)
         for _ in range(40):
             time.sleep(0.5)
             if self._conn() and self.call("state").get("error") is None:

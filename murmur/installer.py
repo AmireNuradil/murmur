@@ -1,30 +1,29 @@
 """Downloads what a module needs, with progress for the app. One job per model; adding two modules that need
 the same model waits for the same download.
 
-- whisper:   faster-whisper speech model from Hugging Face, into data/models
+- whisper:   faster-whisper speech model from Hugging Face, into data/models (plus NVIDIA's CUDA files on a PC
+             with an NVIDIA card that doesn't have them yet; see runtime.py)
 - editor:    Murmur's cleanup model (GGUF from this repo's GitHub release), added to Murmur's private Ollama store
 - ask_model: hard-linked from your own Ollama if you have it (no copy, no download), else pulled into the private store
+Both Ollama models first get Murmur its own small copy of Ollama if this PC has none (runtime.py).
 """
 import json
 import logging
 import os
-import shutil
 import subprocess
 import threading
 import time
 
 import requests
 
-from .config import DATA, MODELS
+from . import runtime
+from .config import DATA, PKG, MODELS
 
 log = logging.getLogger(__name__)
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 RELEASE = "https://github.com/AmireNuradil/murmur/releases/download/models-2026-12-12/{name}-q8_0.gguf"
 
 
-def ollama_exe():
-    exe = shutil.which("ollama") or os.path.expandvars(r"%LOCALAPPDATA%\Programs\Ollama\ollama.exe")
-    return exe if os.path.exists(exe) else None
+ollama_exe = runtime.ollama_exe
 
 
 def dir_size(path):
@@ -103,8 +102,40 @@ class Installer:
                 self._then.pop(model, None)
             self._set(model, state="error", error=str(e)[:200])
 
+    # ------------------------------------------------------------------ engines (only what this PC lacks)
+    def _progress(self, model, step):
+        self._set(model, step=step, done=0)
+        return lambda done, total: self._set(model, done=min(done, total - 1), total=total)
+
+    def _need_cuda(self):
+        return self.ctl.cfg.get("device", "auto") != "cpu" and runtime.has_nvidia() and not runtime.has_cuda()
+
+    def _cuda(self, model):
+        if self._need_cuda():
+            runtime.get_cuda(self._progress(model, "Downloading the graphics card engine"))
+            from .stt import _add_cuda_paths
+            _add_cuda_paths()                            # usable now, without restarting Murmur
+
+    def _reset_total(self, model):
+        from .modules import MODELS_INFO
+        self._set(model, done=0, total=int(MODELS_INFO[model]["size_gb"] * 1e9))
+
+    def _ollama(self, model):
+        exe = ollama_exe()
+        if exe:
+            return exe
+        gpu = runtime.has_nvidia()
+        if gpu:
+            self._cuda(model)
+        exe = runtime.get_ollama(self._progress(model, "Downloading the model server"), gpu=gpu)
+        self._reset_total(model)
+        return exe
+
     # ------------------------------------------------------------------ the three models
     def _whisper(self, model):
+        if self._need_cuda():
+            self._cuda(model)
+            self._reset_total(model)
         from faster_whisper.utils import _MODELS, download_model
         name = self.ctl.cfg.get("whisper_model", "large-v3-turbo")
         repo = _MODELS.get(name, name)
@@ -124,9 +155,7 @@ class Installer:
     def _editor(self, model):
         llm = self.ctl.llm
         name = self.ctl.cfg.get("llm_model")
-        exe = ollama_exe()
-        if not exe:
-            raise RuntimeError("Ollama isn't installed. Get it from ollama.com, then add this again.")
+        exe = self._ollama(model)
         self._set(model, step="Starting the model server")
         if not llm.ensure_server():
             raise RuntimeError("Murmur's model server didn't start")
@@ -150,7 +179,7 @@ class Installer:
                         self._set(model, done=got)
             os.replace(gguf + ".part", gguf)
         self._set(model, step="Adding it to Murmur")
-        with open(os.path.join(ROOT, "train", "Modelfile.v2"), encoding="utf-8") as f:
+        with open(os.path.join(PKG, "editor.Modelfile"), encoding="utf-8") as f:
             template = f.read()
         modelfile = os.path.join(folder, f"Modelfile.{name}")
         with open(modelfile, "w", encoding="utf-8") as f:
@@ -171,8 +200,7 @@ class Installer:
                 return                                # you already have it: shared, nothing downloaded
         except Exception:
             log.info("couldn't share %s from your Ollama; downloading", name)
-        if not ollama_exe():
-            raise RuntimeError("Ollama isn't installed. Get it from ollama.com, then add this again.")
+        self._ollama(model)
         if not llm.ensure_server():
             raise RuntimeError("Murmur's model server didn't start")
         self._set(model, step="Downloading")

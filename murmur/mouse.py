@@ -150,13 +150,9 @@ class MouseButtons:
         threading.Thread(target=self._supervise, daemon=True, name="mouse-helper").start()
 
     def _spawn(self):
-        exe = sys.executable
-        if exe.lower().endswith("python.exe"):          # no console window for the helper
-            w = exe[:-10] + "pythonw.exe"
-            exe = w if os.path.exists(w) else exe
-        root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        from .launch import CWD, command
         flags = 0x08000000 | 0x00008000                 # CREATE_NO_WINDOW | ABOVE_NORMAL_PRIORITY_CLASS
-        return subprocess.Popen([exe, "-m", "murmur.mouse", str(os.getpid())], cwd=root,
+        return subprocess.Popen(command("mouse", os.getpid()), cwd=CWD,
                                 stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                                 creationflags=flags)
 
@@ -253,8 +249,12 @@ def _helper(parent_pid):
         pass
 
 
-if __name__ == "__main__":
+def helper_main(argv):
     kernel32.OpenProcess.restype = wintypes.HANDLE
     kernel32.OpenProcess.argtypes = (wintypes.DWORD, wintypes.BOOL, wintypes.DWORD)
     kernel32.WaitForSingleObject.argtypes = (wintypes.HANDLE, wintypes.DWORD)
-    _helper(int(sys.argv[1]) if len(sys.argv) > 1 else 0)
+    _helper(int(argv[0]) if argv else 0)
+
+
+if __name__ == "__main__":
+    helper_main(sys.argv[1:])

@@ -7,7 +7,6 @@ import difflib
 import logging
 import os
 import re
-import shutil
 import subprocess
 import threading
 import time
@@ -291,8 +290,9 @@ class LLM:
         """Start Murmur's private `ollama serve` in the background if it isn't running."""
         if self.available():
             return True
-        exe = shutil.which("ollama") or os.path.expandvars(r"%LOCALAPPDATA%\Programs\Ollama\ollama.exe")
-        if not os.path.exists(exe):
+        from .runtime import ollama_exe
+        exe = ollama_exe()
+        if not exe:
             return False
         env = dict(os.environ)
         env.update({                       # lean settings, for Murmur's private server only

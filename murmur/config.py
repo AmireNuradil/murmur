@@ -4,8 +4,13 @@ import json
 import os
 import threading
 
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-DATA = os.path.join(ROOT, "data")
+PKG = os.path.dirname(os.path.abspath(__file__))          # the murmur package (its ui/ and model files)
+ROOT = os.path.dirname(PKG)
+INSTALLED = os.path.exists(os.path.join(ROOT, "installed.json"))    # written by the installer (packaging/build.py)
+# Your data: the project's data/ folder when run from source, %LOCALAPPDATA%\Murmur when installed
+# (kept when Murmur is updated or uninstalled, unless you choose to delete it). MURMUR_DATA overrides both.
+DATA = os.environ.get("MURMUR_DATA") or (
+    os.path.join(os.environ.get("LOCALAPPDATA") or os.path.expanduser("~"), "Murmur") if INSTALLED else os.path.join(ROOT, "data"))
 MODELS = os.path.join(DATA, "models")
 CONFIG_PATH = os.path.join(DATA, "config.json")
 HISTORY_PATH = os.path.join(DATA, "history.jsonl")
@@ -163,6 +168,13 @@ class Config:
 
     def _load(self):
         data = copy.deepcopy(DEFAULTS)
+        choices = os.path.join(ROOT, "setup_choices.json")      # what you picked in the installer, used once
+        if not os.path.exists(CONFIG_PATH) and os.path.exists(choices):
+            try:
+                with open(choices, encoding="utf-8") as f:
+                    data.update({k: v for k, v in json.load(f).items() if k in ("start_with_windows",)})
+            except Exception:
+                pass
         if os.path.exists(CONFIG_PATH):
             try:
                 with open(CONFIG_PATH, "r", encoding="utf-8") as f:

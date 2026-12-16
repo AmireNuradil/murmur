@@ -627,10 +627,8 @@ class Controller:
         """The main Murmur app window (its own process, so it costs nothing while closed)."""
         import subprocess
         self.api.goto = page                    # an already open window picks this up within a second
-        exe = sys.executable.replace("python.exe", "pythonw.exe")
-        args = [exe, "-m", "murmur.ui"] + ([page] if page else [])
-        subprocess.Popen(args, cwd=os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
-                         creationflags=0x08000000)
+        from .launch import CWD, command
+        subprocess.Popen(command("ui", *([page] if page else [])), cwd=CWD, creationflags=0x08000000)
 
     def quit(self):
         try:
