@@ -35,7 +35,8 @@ PERSONAL = ("history.jsonl", "config.json", "USER.md", "real_exam.py", "personal
 
 def ignore(skip):
     def f(folder, names):
-        out = {n for n in names if n in skip or n.endswith((".pyc", ".pyo"))}
+        out = {n for n in names if n in skip or n.endswith((".pyc", ".pyo")) or n == "direct_url.json"}
+        out |= {n for n in names if n.startswith("nvidia_") and n.endswith(".dist-info")}
         if any(n.split("-")[0].lower() in {s.lower() for s in skip} and n.endswith(".dist-info") for n in names):
             out |= {n for n in names if n.endswith(".dist-info") and n.split("-")[0].lower() in {s.lower() for s in skip}}
         return out
@@ -74,9 +75,28 @@ def build_folder():
         leak = [n for n in names if n in PERSONAL]
         if leak:
             raise SystemExit(f"refusing to build: personal file {leak} in {d}")
-    compileall.compile_dir(OUT, quiet=1, workers=0)       # faster first start
+    # faster first start; paths inside the compiled files are relative, not this PC's build folder
+    compileall.compile_dir(OUT, quiet=1, workers=0, stripdir=OUT)
+    privacy_scan()
     size = sum(os.path.getsize(os.path.join(d, n)) for d, _, ns in os.walk(OUT) for n in ns)
     print(f"build/Murmur: {size / 1e6:.0f} MB")
+
+
+def privacy_scan():
+    """Refuse to ship anything that contains this PC's home folder path or user name in a path."""
+    home = os.path.expanduser("~")
+    needles = {home.encode(), home.replace("\\", "/").encode(), home.replace("\\", "\\\\").encode(),
+               home.encode("utf-16-le")}
+    hits = []
+    for d, _, names in os.walk(OUT):
+        for n in names:
+            with open(os.path.join(d, n), "rb") as f:
+                blob = f.read()
+            if any(x in blob for x in needles):
+                hits.append(os.path.relpath(os.path.join(d, n), OUT))
+    if hits:
+        raise SystemExit(f"refusing to build: {len(hits)} files contain your home folder path, e.g. {hits[:5]}")
+    print("privacy scan: no home folder paths")
 
 
 def selftest():
@@ -114,5 +134,6 @@ def build_setup():
 if __name__ == "__main__":
     build_folder()
     selftest()
+    privacy_scan()                                        # again: nothing the self-test wrote may leak either
     if "--no-setup" not in sys.argv:
         build_setup()
