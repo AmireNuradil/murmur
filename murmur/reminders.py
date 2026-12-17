@@ -136,8 +136,11 @@ class Reminders:
             self._schedule(it)
 
     def add(self, due, what):
-        it = {"id": f"{time.time():.6f}", "due": due.timestamp(), "what": what}
         with self._lock:
+            # the id is when it was set (so "the last reminder" is the newest); never the same as another's,
+            # even for two set within the same clock tick
+            newest = max((float(i["id"]) for i in self._items), default=0.0)
+            it = {"id": f"{max(time.time(), newest + 1e-6):.6f}", "due": due.timestamp(), "what": what}
             self._items.append(it)
             self._save()
         self._schedule(it)

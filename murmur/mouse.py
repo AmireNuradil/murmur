@@ -174,10 +174,23 @@ class MouseButtons:
                         log.info("Mouse side buttons active (helper process %s)", self._proc.pid)
                     elif msg.startswith("error"):
                         log.error("mouse helper: %s", msg)
+                try:
+                    code = self._proc.wait(timeout=2)
+                except subprocess.TimeoutExpired:
+                    code = None
+                for pipe in (self._proc.stdin, self._proc.stdout):
+                    try:
+                        pipe.close()
+                    except Exception:
+                        pass
+                # When Windows shuts down or sleeps, or Murmur is closed, the helper ends a moment before
+                # Murmur does. Wait a second, so only a real crash of the helper is written to the log.
+                time.sleep(1.0)
                 if self._stopping:
                     return
                 fails = fails + 1 if time.time() - t0 < 10 else 0
-                log.warning("mouse helper exited (code %s), restarting", self._proc.poll())
+                log.warning("mouse helper exited (code %s), restarting",
+                            hex(code & 0xFFFFFFFF) if isinstance(code, int) and abs(code) > 255 else code)
             else:
                 fails += 1
             if fails >= 3:
@@ -186,7 +199,8 @@ class MouseButtons:
                 self._push()
                 self._local.start()
                 return
-            time.sleep(0.5)
+            if self._proc is None:
+                time.sleep(0.5)
 
     def stop(self):
         self._stopping = True

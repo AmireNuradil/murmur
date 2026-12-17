@@ -286,6 +286,19 @@ class Reminders(TempDir):
         self.assertIsNone(a._reminder("remind me what Alice said", False))
         r.stop()
 
+    def test_ids_never_repeat(self):                     # two set in the same clock tick
+        r = self.R.Reminders(self.fired.append)
+        later = datetime.datetime.now() + datetime.timedelta(hours=1)
+        orig = self.R.time.time
+        self.R.time.time = lambda: 1000.0
+        try:
+            ids = [r.add(later, f"Reminder {n}")["id"] for n in range(3)]
+        finally:
+            self.R.time.time = orig
+            r.stop()
+        self.assertEqual(len(set(ids)), 3)
+        self.assertEqual(ids, sorted(ids, key=float))
+
 
 class SkillsAndActions(TempDir):
     def setUp(self):
@@ -1205,6 +1218,45 @@ class HistoryPrivacy(TempDir):
         h.rewrite(h.all())                                     # a rewritten file stays encrypted
         self.assertTrue(enc(self.H.HISTORY_PATH))
         self.assertTrue(h.protect_all())
+
+
+class MouseHelperLog(unittest.TestCase):
+    """Only a real crash of the side-button helper is logged; Windows shutting down or Murmur closing is not.
+    The helper is replaced by tiny Python processes, so no mouse hook is installed."""
+    def run_supervisor(self, codes, closing_after):
+        import queue
+        import subprocess
+        from murmur import mouse
+        mb = mouse.MouseButtons(queue.Queue())
+        calls = []
+
+        def spawn():
+            calls.append(1)
+            if len(calls) > closing_after:
+                mb._stopping = True                  # Murmur is closing while this helper ends
+            code = codes[min(len(calls), len(codes)) - 1]
+            return subprocess.Popen([sys.executable, "-c", f"import sys; sys.exit({code})"],
+                                    stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+        mb._spawn = spawn
+        with self.assertLogs("murmur.mouse", "INFO") as logs:
+            mouse.log.info("start")
+            t = threading.Thread(target=mb._supervise)
+            t.start()
+            t.join(15)
+        self.assertFalse(t.is_alive())
+        return [m for m in logs.output if "exited" in m]
+
+    def test_real_crash_is_logged_with_its_code(self):
+        out = self.run_supervisor([3, 0], closing_after=1)
+        self.assertEqual(len(out), 1)
+        self.assertIn("code 3", out[0])
+
+    def test_closing_murmur_logs_nothing(self):
+        self.assertEqual(self.run_supervisor([0], closing_after=0), [])
+
+    def test_windows_shutdown_code_shown_in_hex(self):
+        out = self.run_supervisor([0x40010004, 0], closing_after=1)
+        self.assertIn("code 0x40010004", out[0])
 
 
 class EditorLive(unittest.TestCase):
