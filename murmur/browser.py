@@ -268,12 +268,13 @@ LOOK = r"""(() => {
     if (e.nodeType !== 1 || /^(SCRIPT|STYLE|TEMPLATE|NOSCRIPT|HEAD|OPTION)$/.test(e.tagName)) return;
     const s = getComputedStyle(e);
     if (s.display === 'none' || s.visibility === 'hidden' || +s.opacity === 0) return;
+    if (e.tagName === 'LABEL' && e.control && e.contains(e.control)) { walk(e.control); return; }      // its words are the field's name already
     const T = e.tagName, r = e.getBoundingClientRect(), block = !/^(inline|contents)/.test(s.display);
     if (T === 'INPUT' || T === 'TEXTAREA') {
       const k = e.type; if (k === 'hidden') return;
       if (k === 'checkbox' || k === 'radio') line.push(`${num(e)} ${k} ${label(e) ? q(label(e)) : ''} (${e.checked ? 'on' : 'off'})${usable(e)}`);
       else if (/^(button|submit|reset)$/.test(k)) line.push(`${num(e)} button ${q(e.value || k)}${usable(e)}`);
-      else line.push(`${num(e)} ${k === 'textarea' ? 'text area' : k === 'text' ? 'text box' : k + ' box'} ${q(label(e))} containing ${exact(k === 'password' ? '*'.repeat(e.value.length) : e.value)}${usable(e)}${e.matches(':invalid') && e.value ? ' (marked invalid)' : ''}`);
+      else line.push(`${num(e)} ${k === 'textarea' ? 'text area' : k === 'text' ? 'text box' : k + ' box'} ${q(label(e))} containing ${exact(k === 'password' ? '*'.repeat(e.value.length) : e.value)}${usable(e)}`);
       return; }
     if (T === 'SELECT') { line.push(`${num(e)} list ${q(label(e))} set to ${q(e.selectedOptions[0] && e.selectedOptions[0].text)}, choices: ${[...e.options].map(o => o.text).join(' / ')}${usable(e)}`); return; }
     if (T === 'IMG' || T === 'svg') { if (T === 'IMG' && e.complete && !e.naturalWidth) line.push(`(broken image ${q(e.alt)})`); else if (r.width) line.push(`(picture ${q(e.alt || e.getAttribute('aria-label') || '')})`); return; }

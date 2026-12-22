@@ -38,6 +38,8 @@ A good script EXPOSES a bad app: it first makes something happen, uses the featu
 - A rule (never, only, can't, must, otherwise): break the rule; a correct app refuses.
 - Remembering: change something, open the page again, look.
 - Several directions, pages, turns or choices: go through all of them, up to and past the end.
+- Filtering, sorting, counting, adding up, winning: first put at least two different things in, one that belongs and one that doesn't, then look.
+- On and off, with and without: try both, and look at the result each time.
 Keep it short: small numbers, and never the same button more than three times in a row.
 Every test starts on a fresh page and knows nothing of the other tests. Typing always replaces everything in a field. Use only fields and buttons that exist on the page.
 
