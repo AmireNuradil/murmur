@@ -3,6 +3,7 @@
 Fast and offline (no microphone, no GPU, nothing opened on screen, nothing written to data/), except
 `EditorLive`, which uses Murmur's private model server when it is running and is skipped otherwise.
 """
+import copy
 import datetime
 import importlib
 import json
@@ -20,11 +21,14 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 
 import murmur  # noqa: E402
-from murmur.config import Config  # noqa: E402
+from murmur.config import DEFAULTS, Config  # noqa: E402
 
 
 def offline_config(**over):
-    c = Config()
+    """The default settings, never your own: tests don't read or write data/config.json."""
+    c = Config.__new__(Config)
+    c._lock = threading.RLock()
+    c.data = copy.deepcopy(DEFAULTS)
     c.data.update(llm_enabled=False, screen_memory=False, keep_history=True)
     c.data.update(over)
     c.update = lambda **kw: c.data.update(kw)          # never write data/config.json from tests
@@ -1257,6 +1261,193 @@ class MouseHelperLog(unittest.TestCase):
     def test_windows_shutdown_code_shown_in_hex(self):
         out = self.run_supervisor([0x40010004, 0], closing_after=1)
         self.assertIn("code 0x40010004", out[0])
+
+
+class SettingsFile(TempDir):
+    def setUp(self):
+        super().setUp()
+        import murmur.config as cm
+        self.cm, self._old = cm, cm.CONFIG_PATH
+        cm.CONFIG_PATH = os.path.join(self.tmp, "config.json")
+
+    def tearDown(self):
+        self.cm.CONFIG_PATH = self._old
+        super().tearDown()
+
+    def test_reading_does_not_rewrite(self):
+        Config().update(sounds=False)
+        before = os.stat(self.cm.CONFIG_PATH).st_mtime_ns
+        self.assertIs(Config().get("sounds"), False)
+        self.assertEqual(os.stat(self.cm.CONFIG_PATH).st_mtime_ns, before)
+
+    def test_locked_for_a_moment_keeps_your_settings(self):
+        import builtins
+        Config().update(sounds=False)
+        real, left = builtins.open, [3]
+
+        def locked(path, *a, **k):
+            if path == self.cm.CONFIG_PATH and left[0]:
+                left[0] -= 1
+                raise PermissionError(13, "in use by another process")
+            return real(path, *a, **k)
+        builtins.open = locked
+        try:
+            self.assertIs(Config().get("sounds"), False)
+        finally:
+            builtins.open = real
+        self.assertFalse(os.path.exists(self.cm.CONFIG_PATH + ".broken"))
+
+    def test_broken_file_is_kept_aside(self):
+        with open(self.cm.CONFIG_PATH, "w") as f:
+            f.write("{not json")
+        self.assertEqual(Config().get("history_days"), 7)
+        self.assertTrue(os.path.exists(self.cm.CONFIG_PATH + ".broken"))
+
+
+class CompileAhead(TempDir):
+    """The graphics card's code is compiled in the background, never while you wait. A small fake model
+    server stands in for the real one; nothing here uses the graphics card."""
+    def setUp(self):
+        super().setUp()
+        import http.server
+        from murmur import cleanup, gpu, warmup
+        self.warmup, self.gpu = warmup, gpu
+        self._old = warmup.CACHE, gpu.free_mb, warmup.away
+        warmup.CACHE = self.tmp
+        gpu.free_mb = lambda: 7000
+        warmup.away = lambda: True
+        test = self
+        self.version, self.status, self.asked = "1.0", 200, []
+        self.release = threading.Event()             # the fake model answers once this is set
+        self.release.set()
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def reply(self, obj, status=200):
+                body = json.dumps(obj, separators=(",", ":")).encode()
+                self.send_response(status)
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def do_GET(self):
+                self.reply({"version": test.version, "models": [{"name": "small:latest"}]})
+
+            def do_POST(self):
+                test.asked.append(json.loads(self.rfile.read(int(self.headers["Content-Length"])))["model"])
+                test.release.wait(10)
+                try:
+                    self.reply({"done": True}, test.status)
+                except OSError:
+                    pass                                 # the client hung up, as it should when cancelled
+
+            def log_message(self, *a):
+                pass
+        self.srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        threading.Thread(target=self.srv.serve_forever, daemon=True).start()
+        self.llm = cleanup.LLM(offline_config(llm_enabled=True, llm_model="small", llm_gpu_need_mb=2600,
+                                              llm_url=f"http://127.0.0.1:{self.srv.server_port}"))
+        self.llm._proc = self.new_proc()
+        self.llm.user_models_on_gpu = lambda: []
+        self.w = self.llm.warmup
+
+    @staticmethod
+    def new_proc():
+        return type("Proc", (), {"poll": lambda self: None})()
+
+    def tearDown(self):
+        self.release.set()
+        self.warmup.CACHE, self.gpu.free_mb, self.warmup.away = self._old
+        self.srv.shutdown()
+        self.srv.server_close()
+        super().tearDown()
+
+    def test_done_once_until_the_engine_changes(self):
+        self.assertTrue(self.w.pending("small"))
+        self.assertTrue(self.w.step())
+        self.assertFalse(self.w.pending("small"))
+        self.assertFalse(self.w.step())
+        self.assertEqual(len(self.asked), 2)             # a long and a short text, once
+        self.version, self.llm._proc = "1.1", self.new_proc()
+        self.assertTrue(self.w.pending("small"))
+
+    def test_hotkey_stops_it_and_uses_the_processor(self):
+        self.release.clear()
+        out = []
+        t = threading.Thread(target=lambda: out.append(self.w.step()))
+        t.start()
+        for _ in range(100):
+            if self.asked:
+                break
+            time.sleep(0.02)
+        t0 = time.time()
+        opts, _ = self.llm.plan()                        # what a hotkey press does
+        t.join(5)
+        self.assertLess(time.time() - t0, 3)
+        self.assertEqual((out, opts["num_gpu"]), ([False], 0))
+        self.assertTrue(self.w.pending("small"))         # goes on later...
+        self.release.set()
+        self.assertTrue(self.w.step())
+        self.assertGreater(self.llm.plan()[0]["num_gpu"], 0)     # ...and then the graphics card is used
+
+    def test_broken_engine_or_no_card_works_as_before(self):
+        self.status = 500
+        self.assertFalse(self.w.step())
+        self.assertFalse(self.w.step())
+        self.assertFalse(self.w.pending("small"))        # two failures: stop trying
+        self.assertGreater(self.llm.plan()[0]["num_gpu"], 0)
+        self.w._fails.clear()
+        self.gpu.free_mb = lambda: None
+        self.assertFalse(self.w.pending("small"))
+        self.gpu.free_mb = lambda: 7000
+        self.llm._proc = None                            # not our server: it doesn't use our cache
+        self.assertFalse(self.w.pending("small"))
+
+    def test_ask_model_only_while_you_are_away(self):
+        import murmur.ask as ask_mod
+        old, ask_mod.link_user_model = ask_mod.link_user_model, lambda name, d: True
+        try:
+            self.w.step()
+            self.asked.clear()
+            self.warmup.away = lambda: False
+            self.assertFalse(self.w.step("big"))
+            self.warmup.away = lambda: True
+            self.llm.user_models_on_gpu = lambda: ["yours"]
+            self.assertFalse(self.w.step("big"))
+            self.assertEqual(self.asked, [])
+            self.llm.user_models_on_gpu = lambda: []
+            self.assertTrue(self.w.step("big"))
+            self.assertEqual(self.asked, ["big", "big"])
+        finally:
+            ask_mod.link_user_model = old
+
+    def test_dead_server_comes_back(self):
+        from murmur import app as app_mod
+        c = app_mod.Controller.__new__(app_mod.Controller)
+        c.cfg = offline_config(llm_enabled=True, voice_enabled=True, ask_mode=False)
+        c.busy = 0
+        c.recorder = type("R", (), {"active": False})()
+        c.stt = type("S", (), {"last_used": 0})()
+        started = []
+        c.llm = type("L", (), {"external": False, "_proc": object(), "available": lambda s: False,
+                               "ensure_server": lambda s: started.append(1)})()
+        for _ in range(3):
+            c._model_upkeep()
+        self.assertEqual(started, [])                    # an engine update may be replacing its files
+        c._model_upkeep()
+        self.assertEqual(started, [1])
+
+    def test_no_window_in_front_at_start(self):
+        from murmur import hotkeys, winapi
+        h = hotkeys.HotkeyEngine.__new__(hotkeys.HotkeyEngine)
+        h.cfg = offline_config()
+        h.ctl = type("C", (), {"mouse": type("M", (), {"passthrough": False})()})()
+        old = winapi.user32, winapi.foreground, winapi.is_fullscreen
+        winapi.user32 = type("U", (), {"GetForegroundWindow": staticmethod(lambda: None)})
+        winapi.foreground, winapi.is_fullscreen = (lambda: {}), (lambda hwnd: False)
+        try:
+            h._update_passthrough(True)
+        finally:
+            winapi.user32, winapi.foreground, winapi.is_fullscreen = old
 
 
 class EditorLive(unittest.TestCase):

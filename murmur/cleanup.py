@@ -258,6 +258,9 @@ class LLM:
         self._proc = None          # the private server, if we started it
         self._plan = None          # (time, options, keep_alive) decided at hotkey press
         self._plan_lock = threading.Lock()
+        self._start_lock = threading.Lock()
+        from .warmup import Warmup
+        self.warmup = Warmup(self)  # compiles the models' graphics-card code before you need it
 
     @property
     def url(self):
@@ -300,6 +303,34 @@ class LLM:
 
     def ensure_server(self):
         """Start Murmur's private `ollama serve` in the background if it isn't running."""
+        with self._start_lock:
+            return self._ensure_server()
+
+    def _stop_leftover(self):
+        """A model server left behind by a Murmur that was killed or crashed: stop it, so ours starts with
+        today's settings and engine. Only Murmur's own (its model folder), and only if its Murmur is gone."""
+        try:
+            import psutil
+            port = int(self.url.rsplit(":", 1)[-1])
+            for c in psutil.net_connections("tcp"):
+                if c.status != psutil.CONN_LISTEN or c.laddr.port != port or not c.pid:
+                    continue
+                p = psutil.Process(c.pid)
+                if p.name().lower() != "ollama.exe" or p.parent() is not None \
+                        or p.environ().get("OLLAMA_MODELS") != self.models_dir:
+                    return
+                for q in p.children(recursive=True) + [p]:
+                    q.kill()
+                p.wait(5)
+                self._ok_until = 0
+                log.info("Stopped a model server left behind by an earlier Murmur")
+                return
+        except Exception:
+            log.debug("leftover model server", exc_info=True)
+
+    def _ensure_server(self):
+        if self._proc is None and not self.external and self.url != self.user_url:
+            self._stop_leftover()
         if self.available():
             return True
         from .runtime import ollama_exe
@@ -316,6 +347,8 @@ class LLM:
             # Murmur's models live in their own store, so they never clutter the user's Ollama model list
             "OLLAMA_MODELS": self.models_dir,
         })
+        from .warmup import server_env
+        env.update(server_env())
         try:
             self._proc = subprocess.Popen([exe, "serve"], creationflags=0x08000000,  # CREATE_NO_WINDOW
                                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=env)
@@ -400,25 +433,32 @@ class LLM:
         (possible) load overlaps with speaking, and chat() reuses the same options -> no reload.
 
         GPU  if the editor is already on the GPU, or enough VRAM is free right now;
-        CPU  otherwise (num_gpu 0): ~1 s slower, but it never squeezes the user's models.
+        CPU  otherwise (num_gpu 0): ~1 s slower, but it never squeezes the user's models. Also while the
+             graphics card's code isn't compiled yet, which would take 20-50 s (see warmup.py).
         While the user's models are loaded, the editor leaves VRAM soon after the dictation
         (short keep_alive), so a model the user loads next gets the whole GPU."""
         from . import gpu
         want = self.cfg.get("llm_model") or ""
         mine = [m for m in self._loaded(self.url) if m["name"].split(":")[0] == want.split(":")[0]]
-        if mine and mine[0].get("size_vram", 0) > 0:
+        self.warmup.cancel()
+        if self.warmup.pending(want):
+            on_gpu = False
+        elif mine and mine[0].get("size_vram", 0) > 0:
             on_gpu = True
         else:
             free = gpu.free_mb()
             on_gpu = free is None or free >= int(self.cfg.get("llm_gpu_need_mb", 2600))
         users = self.user_models_on_gpu()
         keep = self.cfg.get("llm_guest_keep_alive", "60s") if users else self.cfg.get("llm_keep_alive", "5m")
-        opts = {"num_ctx": CTX, "num_gpu": self.GPU_LAYERS if on_gpu else 0}
+        opts = self.gpu_options() if on_gpu else {"num_ctx": CTX, "num_gpu": 0}
         with self._plan_lock:
             self._plan = (time.time(), opts, keep)
         log.info("editor on %s%s", "GPU" if on_gpu else "CPU",
                  f" (guest: {', '.join(users)} loaded)" if users else "")
         return opts, keep
+
+    def gpu_options(self):
+        return {"num_ctx": CTX, "num_gpu": self.GPU_LAYERS}
 
     def _current_plan(self):
         with self._plan_lock:

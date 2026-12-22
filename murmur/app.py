@@ -183,6 +183,7 @@ class Controller:
                 self.ui(self.overlay.flash, f"AI model {self.cfg.get('llm_model')} not downloaded – basic cleanup", 5)
             else:
                 self.llm.warm_file_cache()
+                self.llm.warmup.step()           # after an engine update: compile its code now, not while you wait
         else:
             log.info("Ollama not available; using rule-based cleanup")
 
@@ -370,6 +371,10 @@ class Controller:
         last_prune = 0.0
         while True:
             time.sleep(30)
+            try:
+                self._model_upkeep()
+            except Exception:
+                log.exception("model upkeep")
             if time.time() - last_prune > 3600:
                 last_prune = time.time()
                 try:
@@ -393,6 +398,24 @@ class Controller:
                     self.stt.unload()
             except Exception:
                 log.exception("janitor")
+
+    def _model_upkeep(self):
+        """While Murmur is idle: bring its model server back if it died, and compile the models' code."""
+        from . import modules, sources
+        ask = modules.is_on(self.cfg, modules.module("ask")) and not sources.external(self.cfg, "ask")
+        editor = self.cfg.get("voice_enabled", True) and self.cfg.get("llm_enabled", True) and not self.llm.external
+        if not (ask or editor) or self.recorder.active or self.busy > 0 or time.time() - self.stt.last_used < 60:
+            return
+        if not self.llm.available():
+            # two minutes first: an engine update stops the server and must be able to replace its files
+            self._server_down = getattr(self, "_server_down", 0) + 1
+            if self._server_down >= 4 and self.llm._proc is not None:
+                self._server_down = 0
+                log.info("Murmur's model server was gone; starting it again")
+                self.llm.ensure_server()
+            return
+        self._server_down = 0
+        self.llm.warmup.step(ask_model=self.cfg.get("ask_model") if ask else None)
 
     # ------------------------------------------------------------------ processing
     def _idle_if_free(self):

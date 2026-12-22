@@ -184,7 +184,7 @@ class HotkeyEngine(threading.Thread):
         if mouse is None or not idle:
             return
         hwnd = winapi.user32.GetForegroundWindow()
-        if hwnd != getattr(self, "_fg_hwnd", None):
+        if hwnd != getattr(self, "_fg_hwnd", -1):        # -1: no window in front yet (None) counts as a change
             self._fg_hwnd = hwnd
             try:
                 self._fg_app = winapi.foreground().get("app", "")

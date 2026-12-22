@@ -605,6 +605,8 @@ class Asker:
         if sources.external(self.cfg, "ask"):
             src = sources.Source(sources.spec(self.cfg, "ask"))
             return src.chat(messages, max_tokens=num_predict, temperature=0.2, num_ctx=num_ctx, timeout=180)["content"]
+        if self.llm.warmup.running != self.model:
+            self.llm.warmup.cancel()                 # your question goes before background work
         body = {"model": self.model, "stream": False, "think": False,
                 "keep_alive": self.cfg.get("ask_keep_alive", "30s"), "messages": messages,
                 "options": {"temperature": 0.2, "num_ctx": num_ctx, "num_predict": num_predict}}

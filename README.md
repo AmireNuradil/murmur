@@ -173,6 +173,8 @@ Ollama (only if this PC has none, and only the files it needs) download when you
 - `data/history.jsonl`: your history, encrypted for your Windows account. The text of a dictation is deleted
   after 7 days (Settings: 1 to 90 days); only its numbers stay, for your stats
 - `data/audio/`: recordings for History review (7 days, encrypted)
+- `data/gpu-cache/`: the AI models' code, compiled for your graphics card in the background (about 30 to 50 MB; safe
+  to delete, Murmur makes it again)
 - `data/memory/`: screen memory (encrypted for your Windows account)
 - `data/agent/USER.md`: About me notes
 - `data/agent/skills.json`, `data/agent/reminders.json`: your skills and reminders
@@ -197,6 +199,7 @@ Ollama (only if this PC has none, and only the files it needs) download when you
 
 ```
 .venv\Scripts\python.exe -m unittest discover -s tests -v
+bash tests/run.sh   # the same tests in 4 processes, about 20 s (Git Bash)
 ```
 Offline and fast (no microphone, nothing opened, nothing written to `data/`); the live editor check runs
 only when Murmur's model server is up.

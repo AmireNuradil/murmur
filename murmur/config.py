@@ -3,6 +3,7 @@ import copy
 import json
 import os
 import threading
+import time
 
 PKG = os.path.dirname(os.path.abspath(__file__))          # the murmur package (its ui/ and model files)
 ROOT = os.path.dirname(PKG)
@@ -183,10 +184,11 @@ class Config:
                     data.update({k: v for k, v in json.load(f).items() if k in ("start_with_windows",)})
             except Exception:
                 pass
+        user = None
         if os.path.exists(CONFIG_PATH):
+            raw = self._read()
             try:
-                with open(CONFIG_PATH, "r", encoding="utf-8") as f:
-                    user = json.load(f)
+                user = json.loads(raw)
                 data.update(user)
                 if user.get("config_version", 1) < 2:
                     # v2: add the new AI-prompt app mappings without touching the user's own entries
@@ -198,10 +200,25 @@ class Config:
                     # v3: Murmur's editor moved to its own private Ollama server
                     data["llm_url"] = DEFAULTS["llm_url"]
             except Exception:
+                user = None
                 os.replace(CONFIG_PATH, CONFIG_PATH + ".broken")
         data["config_version"] = CONFIG_VERSION
-        self._write(data)
+        if data != user:                         # reading your settings doesn't rewrite the file for nothing
+            self._write(data)
         return data
+
+    @staticmethod
+    def _read():
+        """The settings file. Another program (antivirus, backup) may lock it for a moment: that must
+        never count as broken settings, which would reset everything to the defaults."""
+        for attempt in range(20):
+            try:
+                with open(CONFIG_PATH, "rb") as f:
+                    return f.read()
+            except OSError:
+                if attempt == 19:
+                    raise
+                time.sleep(0.1)
 
     def _write(self, data):
         tmp = CONFIG_PATH + ".tmp"
