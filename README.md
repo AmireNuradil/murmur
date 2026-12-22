@@ -6,7 +6,7 @@ Windows only. Speech: [faster-whisper](https://github.com/SYSTRAN/faster-whisper
 
 ## Download
 
-**[Download MurmurSetup-1.1.0.exe](https://github.com/AmireNuradil/murmur/releases/latest/download/MurmurSetup-1.1.0.exe)** (77 MB, Windows 10/11, 64-bit, no administrator rights)
+**[Download MurmurSetup-1.1.1.exe](https://github.com/AmireNuradil/murmur/releases/latest/download/MurmurSetup-1.1.1.exe)** (77 MB, Windows 10/11, 64-bit, no administrator rights)
 
 Murmur starts empty: you pick what it does, and it downloads only what that needs. The installer isn't code-signed
 yet, so Windows may say "Windows protected your PC": click **More info**, then **Run anyway**.

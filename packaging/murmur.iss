@@ -4,7 +4,7 @@
 ;   data:  %LOCALAPPDATA%\Murmur            (kept on update; on uninstall you choose)
 
 #ifndef AppVersion
-  #define AppVersion "1.1.0"
+  #define AppVersion "1.1.1"
 #endif
 
 [Setup]
