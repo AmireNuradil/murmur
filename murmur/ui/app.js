@@ -600,7 +600,7 @@ async function words(main) {
 /* ------------------------------------------------------------------ check: is it really done? */
 const CK = { target: "", name: "", request: "", folder: "", timer: 0 };
 const baseName = p => String(p || "").replace(/[\\/]+$/, "").split(/[\\/]/).pop();
-const didText = s => esc(s.charAt(0).toUpperCase() + s.slice(1)).replace(/(?:text box|text area|number box|password box|email box|search box|date box|button|link|clickable|list) (&quot;)/g, "$1").replace(/&quot;(.*?)&quot;/g, "<b>$1</b>").replace(/&#39;(.*?)&#39;/g, "<b>$1</b>");
+const didText = s => esc((s.charAt(0).toUpperCase() + s.slice(1)).replace(/ \(the (first|last) of \d+ lines like this\)/, "")).replace(/(?:text box|text area|number box|password box|email box|search box|date box|button|link|clickable|list) (&quot;)/g, "$1").replace(/&quot;(.*?)&quot;/g, "<b>$1</b>").replace(/&#39;(.*?)&#39;/g, "<b>$1</b>");
 const STATE = { problem: ["Problem", "bad"], look: ["Look at this", "maybe"], fine: ["Looks right", "good"], unsure: ["Couldn't tell", "dunno"], "": ["Waiting", "wait"] };
 
 async function check(main, open) {

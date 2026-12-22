@@ -158,16 +158,38 @@ def plain(lines):
     return [re.sub(r"\[\d+\] ", "", x) for x in lines]
 
 
+def _alike(x, y):
+    """How much two lines look like the same line with another value: "Total: 8" and "Total: 33" do, "Mug 8" and "Total: 8" don't."""
+    plain_x, plain_y = re.sub(r"\d+(?:[.,]\d+)*", "#", x), re.sub(r"\d+(?:[.,]\d+)*", "#", y)
+    if plain_x == plain_y:
+        return 1.0
+    return difflib.SequenceMatcher(None, plain_x, plain_y, autojunk=False).ratio()
+
+
 def changes(before, after, look_before, look_after):
     """What a person would notice, in the order of the page: what became what, what is new, gone, or only moved."""
     a, b, out, new, gone = plain(before), plain(after), [], [], []
     for op, i, j, k, m in difflib.SequenceMatcher(None, a, b, autojunk=False).get_opcodes():
         if op == "equal":
             continue
-        n = 0 if sorted(a[i:j]) == sorted(b[k:m]) else min(j - i, m - k)          # same lines in another order
-        out += [f"  the line '{x}' now says '{y}'" for x, y in zip(a[i:i + n], b[k:k + n]) if x != y]
-        new += b[k + n:m]
-        gone += a[i + n:j]
+        left, right = a[i:j], b[k:m]
+        for x in [x for x in left if x in right]:              # the same lines in another order: moved, see below
+            left.remove(x)
+            right.remove(x)
+            gone.append(x)
+            new.append(x)
+        pairs = sorted(((_alike(x, y), -abs(p - q), p, q) for p, x in enumerate(left) for q, y in enumerate(right)), reverse=True)
+        used_x, used_y, same = set(), set(), {}
+        for score, _, p, q in pairs:                           # what a line became: the one most like it, not the one in its place
+            if score >= 0.5 and p not in used_x and q not in used_y:
+                used_x.add(p)
+                used_y.add(q)
+                same[q] = p
+        if len(left) == len(right) == 1:
+            same = {0: 0}
+        out += [f"  the line '{left[p]}' now says '{right[q]}'" for q, p in sorted(same.items())]
+        new += [y for q, y in enumerate(right) if q not in same]
+        gone += [x for p, x in enumerate(left) if p not in same.values()]
     for x in [x for x in new if x in gone]:
         new.remove(x)
         gone.remove(x)
@@ -235,14 +257,20 @@ def beside(lines, n):
     if sum(me in x for x in plain(lines)) < 2 and sum(x.count(me) for x in plain(lines)) < 2:
         return ""
     at = next((k for k, x in enumerate(lines) if f"[{n}] " in x), 0)
-    for k, how in ((at, "in the line"), (at - 1, "under"), (at - 2, "under")):        # its own line, else what stands above it
-        words = re.sub(r"\s+", " ", re.sub(r'\[\d+\] [a-z ]+"[^"]*"(?: \([^)]*\))*|\[\d+\] (?:checkbox|radio) *(?:"[^"]*")? \(\w+\)', " ", lines[k])).strip(" |") if k >= 0 else ""
-        if words:
-            like = [x for x in lines if me in plain([x])[0]]
-            place = like.index(lines[at]) if len(like) > 1 and lines[at] in like else -1
-            where = f" (the {'first' if place == 0 else 'last'} of {len(like)} lines like this)" if place in (0, len(like) - 1) and place >= 0 else ""
-            return f" {how} '{words[:60]}'{where}"
-    return ""
+    said = lambda k: re.sub(r"\s+", " ", re.sub(r'\[\d+\] [a-z ]+"[^"]*"(?: \([^)]*\))*|\[\d+\] (?:checkbox|radio) *(?:"[^"]*")? \(\w+\)', " ", lines[k])).strip(" |") if k >= 0 else ""
+    how, words = "in the line", said(at)
+    if not words:                                    # its own line has no words: what stands above it, up to the next button
+        above = []
+        for k in range(at - 1, max(-1, at - 4), -1):
+            if "[" in lines[k] and re.search(r"\[\d+\] ", lines[k]):
+                break
+            above.insert(0, said(k))
+        how, words = "under", ", ".join(x for x in above[-2:] if x)
+    if not words:
+        return ""
+    like = [x for x in lines if me in plain([x])[0]]
+    place = like.index(lines[at]) if len(like) > 1 and lines[at] in like else -1
+    return f" {how} '{words[:60]}'" + (f" (the {'first' if place == 0 else 'last'} of {len(like)} lines like this)" if place in (0, len(like) - 1) and place >= 0 else "")
 
 
 def describe(a, lines):
@@ -476,11 +504,17 @@ def witness(brain, open_page, request, tell=lambda **k: None):
     return overall(checks), checks
 
 
+def for_people(did):
+    """A step without the hints that are only for the model."""
+    did = re.sub(r" \(the (?:first|last) of \d+ lines like this\)", "", did)
+    return did[0].upper() + did[1:]
+
+
 def for_your_ai(request, check):
     """A bug report to paste to the AI that wrote the app: exact steps, what happened, what should have."""
     rec, i = check["record"], check["step"]
     steps = [s for s in rec["steps"][:(i + 1) if i is not None else None]]
-    did = "\n".join(f"{k}. {s['did'][0].upper() + s['did'][1:]}" for k, s in enumerate(steps, 1)) or "1. Open the page"
+    did = "\n".join(f"{k}. {for_people(s['did'])}" for k, s in enumerate(steps, 1)) or "1. Open the page"
     errors = [n for s in steps for n in s["notes"]] + rec["notes"]
     return (f"I asked for: {request}\n\nThis part doesn't work: “{check['quote']}”\n\nHow to see it, on a freshly opened page:\n{did}\n\n"
             f"What happens: {check['saw']}\nWhat should happen: {check['should']}\n"

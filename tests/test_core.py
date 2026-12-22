@@ -1690,6 +1690,17 @@ class Check(TempDir):
         self.assertEqual([w.only_preparing(rec, i) for i in (0, 1)], [True, False])
         self.assertFalse(w.only_preparing(dict(rec, steps=rec["steps"][:1]), 0))      # nothing pressed after it: judge it
 
+    def test_the_record_says_what_became_what(self):
+        ch = lambda a, b: [x.strip() for x in self.w.changes(a, b, "", "").split("\n")]
+        self.assertEqual(ch(["Your cart", "Mug $8", "Total: $8"], ["Your cart", "Mug $8", "Lamp $25", "Total: $33"]),
+                         ["the line 'Total: $8' now says 'Total: $33'", "new line: 'Lamp $25'"])
+        self.assertEqual(ch(["People in total: 0"], ["John", "People in total: 1"]), ["the line 'People in total: 0' now says 'People in total: 1'", "new line: 'John'"])
+        self.assertEqual(ch(["Zoe", "Bob", "Mia"], ["Bob", "Mia", "Zoe"]), ["the line 'Zoe' moved down: now under 'Mia'"])
+        self.assertEqual(ch(["0"], ["-2"]), ["the line '0' now says '-2'"])
+        self.assertEqual(ch(["Paris", "Total"], ["Total"]), ["this line is gone: 'Paris'"])
+        self.assertEqual(ch(["Size", "Small Medium"], ["Flavour", "Lemon Vanilla"])[-1][:16], "this line is gon")
+        self.assertEqual(ch(["same"], ["same"]), ["nothing on the page changed"])
+
     def test_wishes_that_are_already_true(self):
         rec = {"start": ['[1] button "Do you deliver?"', "Yes, every day.", '[2] button "Cards?"'], "look": "", "notes": [], "steps": [
             {"did": "clicked", "problem": "", "notes": [], "look": "", "page": ['[1] button "Do you deliver?"', '[2] button "Cards?"', "We take cards."]}]}
