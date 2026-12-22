@@ -236,8 +236,9 @@ def history(rec, upto):
     return "\n".join(f"  {k + 1}. the tester {s['did']}. {result(rec, k).strip()}" for k, s in enumerate(rec["steps"][:upto])) or "  nothing yet"
 
 
-def listed(lines):
-    return "\n".join("  " + x for x in plain(lines)) or "  (an empty page)"
+def listed(lines, look=""):
+    """The page for a judge: its words, and whether it is light or dark, which the words don't tell."""
+    return (f"  ({look})\n" if look else "") + ("\n".join("  " + x for x in plain(lines)) or "  (an empty page)")
 
 
 # ------------------------------------------------------------------ the jobs
@@ -351,8 +352,8 @@ def only_preparing(rec, i):
     Typing what was already there says nothing either."""
     s = rec["steps"][i]
     same = re.match(r'cleared .* \(it said "(.*)"\) and typed "(.*)"$', s["did"])
-    if same and same.group(1) == same.group(2):
-        return True
+    if same and (same.group(1) == same.group(2) or set(same.group(1)) == {"*"} and len(same.group(1)) == len(same.group(2))):
+        return True                                  # (a password shows only dots)
     if re.match(r'clicked (?:text area|[a-z]+ box|list) "', s["did"]) and result(rec, i).strip() == "nothing on the page changed":
         return True                                  # clicking into a field shows nothing, and shouldn't
     if i + 1 >= len(rec["steps"]) or s["notes"] or not re.match(r"typed|cleared|chose", s["did"]):
@@ -364,8 +365,8 @@ def the_step(request, rec, i):
     """One step with everything a judge needs. The page itself comes last and in full: a small model otherwise trusts
     the story of the earlier steps more than what the page really shows."""
     s = rec["steps"][i]
-    return (f"THE PERSON ASKED FOR: {request}\n\nEARLIER STEPS (background):\n{history(rec, i)}\n\nTHE PAGE BEFORE THE STEP:\n{listed(before(rec, i)['page'])}\n\n"
-            f"THE STEP: the tester {s['did']}.\n\nTHE PAGE AFTER THE STEP:\n{listed(s['page'])}\n\nWhat changed:\n{result(rec, i)}")
+    return (f"THE PERSON ASKED FOR: {request}\n\nEARLIER STEPS (background):\n{history(rec, i)}\n\nTHE PAGE BEFORE THE STEP:\n{listed(before(rec, i)['page'], before(rec, i)['look'])}\n\n"
+            f"THE STEP: the tester {s['did']}.\n\nTHE PAGE AFTER THE STEP:\n{listed(s['page'], s['look'])}\n\nWhat changed:\n{result(rec, i)}")
 
 
 GONE = re.compile(r"(?i)\b(disappear\w*|hide|hides|hidden|gone|vanish\w*|removed?|no longer|closed?|closes)\b")
@@ -395,7 +396,7 @@ def plainly_so(rec, i, wish):
 def already_so(brain, rec, i, should, seed=0):
     """Many mistaken complaints ask for exactly what the page shows."""
     a = brain.fill([{"role": "system", "content": ALREADY}, {"role": "user", "content":
-                    f"The page before the step:\n{listed(before(rec, i)['page'])}\n\nThe page after the step:\n{listed(rec['steps'][i]['page'])}\n\nSTATEMENT: {should}"}],
+                    f"The page before the step:\n{listed(before(rec, i)['page'], before(rec, i)['look'])}\n\nThe page after the step:\n{listed(rec['steps'][i]['page'], rec['steps'][i]['look'])}\n\nSTATEMENT: {should}"}],
                    ALREADY_FORMAT, 300, seed)
     return bool(a and a["already"] == "yes")
 
@@ -408,7 +409,7 @@ def confirm(brain, request, rec, i, should, first=0):
         seed = first + n
         a, b = (did, should) if seed % 2 else (should, did)
         r = brain.fill([{"role": "system", "content": CONFIRM}, {"role": "user", "content":
-                        f"THE PERSON ASKED FOR: {request}\n\nEARLIER STEPS (background):\n{history(rec, i)}\n\nTHE PAGE BEFORE THE STEP:\n{listed(before(rec, i)['page'])}\n\n"
+                        f"THE PERSON ASKED FOR: {request}\n\nEARLIER STEPS (background):\n{history(rec, i)}\n\nTHE PAGE BEFORE THE STEP:\n{listed(before(rec, i)['page'], before(rec, i)['look'])}\n\n"
                         f"THE STEP: the tester {s['did']}.\n\nA: {a}\n\nB: {b}"}], CONFIRM_FORMAT, 600, seed)
         yes += bool(r and r["answer"] == ("B" if seed % 2 else "A"))
         if yes * 2 > VOTES or (n + 1 - yes) * 2 > VOTES:

@@ -1730,6 +1730,8 @@ class Check(TempDir):
         self.assertEqual([w.only_preparing(rec, i) for i in (0, 1)], [True, False])
         into = {"start": [form % ""], "look": "", "notes": [], "steps": [{"did": 'clicked text box "Name"', "problem": "", "notes": [], "page": [form % ""], "look": ""}]}
         self.assertTrue(w.only_preparing(into, 0))
+        into["steps"][0]["did"] = 'cleared password box "Password" (it said "********") and typed "secret12"'
+        self.assertTrue(w.only_preparing(into, 0))
         self.assertFalse(w.only_preparing(dict(rec, steps=rec["steps"][:1]), 0))      # nothing pressed after it: judge it
 
     def test_the_record_says_what_became_what(self):
@@ -1757,6 +1759,12 @@ class Check(TempDir):
                               ("A profile where I press save and see it again next time.", False), ("Список дел, который всё запоминает", False)):
             self.assertEqual(self.w.not_asked(request, again), skip, request)
         self.assertFalse(self.w.not_asked("A playlist.", {"did": 'clicked button "Up"'}))
+
+    def test_the_judge_knows_whether_the_page_is_dark(self):
+        rec = {"start": ["My cat"], "look": "light page", "notes": [], "steps": [{"did": "clicked", "problem": "", "notes": [], "look": "dark page", "page": ["My cat"]}]}
+        text = self.w.the_step("a dark mode button", rec, 0)
+        self.assertIn("(light page)", text.split("THE STEP: ")[0])
+        self.assertIn("(dark page)", text.split("THE PAGE AFTER")[1])
 
     def test_wishes_that_are_already_true(self):
         rec = {"start": ['[1] button "Do you deliver?"', "Yes, every day.", '[2] button "Cards?"'], "look": "", "notes": [], "steps": [
