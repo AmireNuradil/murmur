@@ -27,6 +27,7 @@ MAX_STEPS = 12              # per thing to try
 VOTES = 3                   # for a step that looks wrong
 LOOKS = 2                   # at every step; where something seems off, MORE in all
 MORE = 5
+PATIENCE = 1.3              # seconds to wait before saying that nothing happened
 SURE, MAYBE = 3, 2          # how many of those must come to the same end: "problem", "look at this"
 
 PLAN = """You prepare tests for a small app that an AI built for a person who can't read code.
@@ -315,7 +316,11 @@ def try_it(brain, page, request, check, seen=lambda **k: None):
             break
         did = describe(a, lines)
         problem = page.act(a["action"], a["target"], a["text"])
+        old = lines, look
         text, lines, look = show(page)
+        if (lines, look) == old and not problem and a["action"] in ("click", "enter"):
+            page.b.idle(PATIENCE)            # a clock needs a second for its first tick, a server a moment to answer
+            text, lines, look = show(page)
         step = {"did": did, "problem": problem, "notes": page.take_notes(), "page": lines, "look": look, "point": getattr(page, "point", None)}
         rec["steps"].append(step)
         seen(step=step, page=page, rec=rec)

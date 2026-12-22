@@ -1770,6 +1770,13 @@ class Check(TempDir):
         self.assertFalse(so("The text 'We take cash.' should appear."))
         self.assertFalse(so("The count should be 11, not 2."))
 
+    def test_waits_a_moment_before_saying_nothing_happened(self):
+        with open(self.page, "w", encoding="utf-8") as f:
+            f.write("<!doctype html><title>T</title><button onclick=\"let n=5;setInterval(()=>t.textContent=--n,1000)\">Start</button><p id=t>5</p>")
+        plan = [{"quote": "a lamp", "steps": [{"do": "click", "then": "4"}]}]
+        _, r = self.run_check(self.Brain(plan, [("click", 1, "")]))
+        self.assertIn("4", r["checks"][0]["record"]["steps"][0]["page"])
+
     def test_facts_need_no_model(self):
         plan = [{"quote": "a lamp", "steps": [{"do": "look", "then": "ok"}]}]
         _, r = self.run_check(self.Brain(plan, []))
