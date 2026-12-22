@@ -1672,7 +1672,7 @@ class Check(TempDir):
         with open(self.page, "w", encoding="utf-8") as f:
             f.write(self.PAGE.replace("color:#fff", "color:#000"))
         plan = [{"quote": "a switch", "steps": [{"do": "click", "then": "1"}]}]
-        _, r = self.run_check(self.Brain(plan, [("click", 1, "")], "xyz", [1, 0, 0]))     # outvoted
+        _, r = self.run_check(self.Brain(plan, [("click", 1, "")], "xyz", [0, 0, 0, 0]))     # outvoted
         self.assertEqual((r["verdict"], r["checks"][0]["state"]), ("fine", "fine"))
         _, r = self.run_check(self.Brain(plan, [("click", 1, "")], "so"))                    # asks for what is already there
         self.assertEqual(r["verdict"], "fine")
@@ -1687,6 +1687,17 @@ class Check(TempDir):
         self.assertEqual(w.saw(rec, 1), "“Total 0” became “Total 1”")                # that the form emptied itself isn't news
         self.assertEqual([w.only_preparing(rec, i) for i in (0, 1)], [True, False])
         self.assertFalse(w.only_preparing(dict(rec, steps=rec["steps"][:1]), 0))      # nothing pressed after it: judge it
+
+    def test_wishes_that_are_already_true(self):
+        rec = {"start": ['[1] button "Do you deliver?"', "Yes, every day.", '[2] button "Cards?"'], "look": "", "notes": [], "steps": [
+            {"did": "clicked", "problem": "", "notes": [], "look": "", "page": ['[1] button "Do you deliver?"', '[2] button "Cards?"', "We take cards."]}]}
+        so = lambda wish: self.w.plainly_so(rec, 0, wish)
+        self.assertTrue(so("Clicking 'Do you deliver?' again should make the text 'Yes, every day.' disappear."))
+        self.assertTrue(so("The text 'We take cards.' should appear below the button."))
+        self.assertFalse(so("The text 'Yes, every day.' should still be visible."))
+        self.assertFalse(so("The text 'We take cards.' should disappear."))
+        self.assertFalse(so("The text 'We take cash.' should appear."))
+        self.assertFalse(so("The count should be 11, not 2."))
 
     def test_facts_need_no_model(self):
         plan = [{"quote": "a lamp", "steps": [{"do": "look", "then": "ok"}]}]

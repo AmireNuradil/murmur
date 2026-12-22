@@ -23,6 +23,7 @@ log = logging.getLogger("murmur.witness")
 
 MAX_STEPS = 12              # per thing to try
 VOTES = 3                   # for a step that looks wrong
+LOOKS = 2                   # at every step
 
 PLAN = """You prepare tests for a small app that an AI built for a person who can't read code.
 From the person's request, list the separate things the app must do (2 to 4), each once. For each give:
@@ -54,21 +55,23 @@ KEEP_USING = """The script is done. Now keep using the app, the way a person wou
 Then choose done."""
 
 JUDGE = """A person who can't read code asked an AI for a small app. Someone tried it. You get one step of that. Compare what the app did in this step with what a correct app does.
-It is a fault when the person's own words, plain arithmetic or common sense clearly say the page should show something else. For example a wrong number, a rule from the request that isn't kept, a button that doesn't do its job, something lost that had to be remembered.
-It is no fault: a different wording, order or look; something extra that does no harm; a normal habit of apps (forms empty themselves, a button's words change with its state, a result changes only when its button is pressed); something the request doesn't mention; a mistake of the person trying it; or you are not certain.
-should: what a correct app would show right after this step. Work numbers out here, with the values that were really typed, in one or two short sentences.
-shows: what the page really shows, in one short sentence.
-difference: what kind of difference that is:
-  nothing          they agree, or the page does what was asked in its own way, or you are not certain
+Answer in this order:
+now: copy the part of THE PAGE BEFORE THE STEP that this step is about (the number, the text, what is open or listed). The page is the truth; the story of earlier steps is only background.
+should: starting from exactly that, what a correct app shows after this step. Work numbers out with what the page showed and what was really typed. One or two short sentences.
+shows: copy the same part from THE PAGE AFTER THE STEP; if something is gone, say it is gone.
+difference: compare should and shows:
+  nothing          they agree, or the app does it in its own way, or you are not certain
   extra or look    more text than expected, other words, another order, colours, a tidier way to show it
   wrong result     a number, name or text that is false
   no effect        what was asked for didn't happen
   rule broken      the app allowed what the person said it must not allow
-  lost             something that had to stay is gone
+  forgotten        something is missing that had to stay, though nothing in this step removes it
+Normal habits of apps are "nothing": forms empty themselves, a button's words change with its state, a result changes only when its button is pressed, pressing the same button again closes what it opened. So is everything the request doesn't mention.
 instead: if there is a fault, what the page should show instead, for the person, in a few plain words without field names; else empty."""
 
-CONFIRM = """You know how correct small apps behave. A person asked for an app. After one step there are two descriptions, A and B, of what happened or should happen. Decide which one a correct app does.
-think: what this button or field does by its name and by what was pressed before; do the arithmetic from what was typed; which of the person's own words matter here. Two or three short sentences.
+CONFIRM = """You know how correct small apps behave. A person asked for an app and took one step in it. Two descriptions, A and B, say how things are after that step. Decide which one a correct app does.
+now: copy the part of THE PAGE BEFORE THE STEP that this step is about. The page is the truth; the story of earlier steps is only background.
+think: starting from exactly that, what this button or field does by its name; do the arithmetic with what the page showed and what was typed; which of the person's own words matter here. Two or three short sentences.
 answer: A or B, whichever a correct app does. "same" if they say the same thing, don't contradict each other, or differ only in wording, looks or something the person never asked for."""
 
 ALREADY = """You get a page before and after a step, and a statement about how the page should be after the step. Read carefully: is the statement already true for the page after the step?
@@ -86,12 +89,12 @@ PLAN_FORMAT = form(checks={"type": "array", "minItems": 1, "maxItems": 4, "items
     quote=TEXT, steps={"type": "array", "minItems": 1, "maxItems": 8, "items": form(do=TEXT, then=TEXT)})})
 TRY_FORMAT = form(why={"type": "string", "maxLength": 70}, target={"type": "integer"}, text={"type": "string", "maxLength": 200},
                   action={"type": "string", "enum": ["click", "type", "choose", "enter", "wait", "reload", "done"]})
-FAULTS = ("wrong result", "no effect", "rule broken", "lost")
-JUDGE_FORMAT = form(should=TEXT, shows=TEXT, difference={"type": "string", "enum": ["nothing", "extra or look", *FAULTS]}, instead=TEXT)
+FAULTS = ("wrong result", "no effect", "rule broken", "forgotten")
+JUDGE_FORMAT = form(now=TEXT, should=TEXT, shows=TEXT, difference={"type": "string", "enum": ["nothing", "extra or look", *FAULTS]}, instead=TEXT)
 
 
 ALREADY_FORMAT = form(found=TEXT, already={"type": "string", "enum": ["yes", "no"]})
-CONFIRM_FORMAT = form(think=TEXT, answer={"type": "string", "enum": ["A", "B", "same"]})
+CONFIRM_FORMAT = form(now=TEXT, think=TEXT, answer={"type": "string", "enum": ["A", "B", "same"]})
 
 
 class Stopped(Exception):
@@ -286,60 +289,90 @@ def facts(rec):
     return out
 
 
-def last_time(rec, i):
-    """What the same action did before: buttons that open and close things are hard to follow otherwise."""
-    k = next((k for k in range(i - 1, -1, -1) if rec["steps"][k]["did"] == rec["steps"][i]["did"] and not rec["steps"][k]["problem"]), None)
-    return "" if k is None else f"(The last time the tester did this, in step {k + 1}: {result(rec, k).strip()})\n"
-
-
 def only_preparing(rec, i):
-    """A field was filled in, nothing else happened, and something was pressed afterwards: what counts is what came then."""
+    """A field was filled in, nothing else happened, and something was pressed afterwards: what counts is what came then.
+    Typing what was already there says nothing either."""
     s = rec["steps"][i]
+    same = re.match(r'cleared .* \(it said "(.*)"\) and typed "(.*)"$', s["did"])
+    if same and same.group(1) == same.group(2):
+        return True
     if i + 1 >= len(rec["steps"]) or s["notes"] or not re.match(r"typed|cleared|chose", s["did"]):
         return False
     return len(changes(before(rec, i)["page"], s["page"], before(rec, i)["look"], s["look"]).split("\n")) <= 1
 
 
 def the_step(request, rec, i):
-    """One step with everything a judge needs to know."""
+    """One step with everything a judge needs. The page itself comes last and in full: a small model otherwise trusts
+    the story of the earlier steps more than what the page really shows."""
     s = rec["steps"][i]
-    return (f"THE PERSON ASKED FOR: {request}\n\nWhat happened before:\n{history(rec, i)}\n\nTHE STEP: the tester {s['did']}.\n{last_time(rec, i)}"
-            f"The page before it:\n{listed(before(rec, i)['page'])}\nWhat the app did:\n{result(rec, i)}\nThe page after it:\n{listed(s['page'])}")
+    return (f"THE PERSON ASKED FOR: {request}\n\nEARLIER STEPS (background):\n{history(rec, i)}\n\nTHE PAGE BEFORE THE STEP:\n{listed(before(rec, i)['page'])}\n\n"
+            f"THE STEP: the tester {s['did']}.\n\nTHE PAGE AFTER THE STEP:\n{listed(s['page'])}\n\nWhat changed:\n{result(rec, i)}")
 
 
-def already_so(brain, rec, i, should):
+GONE = re.compile(r"(?i)\b(disappear\w*|hide|hides|hidden|gone|vanish\w*|removed?|no longer|closed?|closes)\b")
+THERE = re.compile(r"(?i)\b(appears?|show|shows|shown|displays?|visible|reappears?)\b")
+
+
+def plainly_so(rec, i, wish):
+    """The part of already_so that needs no model: the wish names a text in quotes that should be gone, or be there,
+    and after this step it is."""
+    old, new = before(rec, i)["page"], rec["steps"][i]["page"]
+    labels = {x.lower() for line in old + new for x in re.findall(r'\[\d+\] [a-z ]+"([^"]*)"', line)}
+    text = lambda lines: re.sub(r'\[\d+\] [a-z ]+"[^"]*"', " ", "\n".join(lines)).lower()
+    named = [q.strip(" .").lower() for q in re.findall(r"['‘“\"]([^'’”\"]{3,})['’”\"]", wish)]
+    named = [q for q in named if q not in labels and q + "?" not in labels]
+    if not named:
+        return False
+    was, now = [q in text(old) for q in named], [q in text(new) for q in named]
+    if GONE.search(wish) and not re.search(r"(?i)\b(still|stay|remain|instead|not|only)\b|n't", wish):
+        return all(was) and not any(now)
+    if THERE.search(wish) and not re.search(r"(?i)\b(not|no|never|only|instead|without)\b|n't", wish) and not GONE.search(wish):
+        return all(now) and not any(was)
+    return False
+
+
+def already_so(brain, rec, i, should, seed=0):
     """Many mistaken complaints ask for exactly what the page shows."""
     a = brain.fill([{"role": "system", "content": ALREADY}, {"role": "user", "content":
                     f"The page before the step:\n{listed(before(rec, i)['page'])}\n\nThe page after the step:\n{listed(rec['steps'][i]['page'])}\n\nSTATEMENT: {should}"}],
-                   ALREADY_FORMAT, 300)
+                   ALREADY_FORMAT, 300, seed)
     return bool(a and a["already"] == "yes")
 
 
-def confirm(brain, request, rec, i, should):
+def confirm(brain, request, rec, i, should, first=0):
     """The last hurdle before a person hears about it: what the app did against what the complaint wants, without
     saying which is which. The order changes with every vote."""
-    if already_so(brain, rec, i, should):
-        return False
     s, did, yes = rec["steps"][i], "\n".join(x.strip() for x in result(rec, i).split("\n")), 0
-    for seed in range(VOTES):
+    for n in range(VOTES):
+        seed = first + n
         a, b = (did, should) if seed % 2 else (should, did)
         r = brain.fill([{"role": "system", "content": CONFIRM}, {"role": "user", "content":
-                        f"THE PERSON ASKED FOR: {request}\n\nWhat happened before:\n{history(rec, i)}\n\nThe page now:\n{listed(before(rec, i)['page'])}\n\n"
-                        f"THE STEP: the tester {s['did']}.\n{last_time(rec, i)}\nA: {a}\n\nB: {b}"}], CONFIRM_FORMAT, 400, seed)
+                        f"THE PERSON ASKED FOR: {request}\n\nEARLIER STEPS (background):\n{history(rec, i)}\n\nTHE PAGE BEFORE THE STEP:\n{listed(before(rec, i)['page'])}\n\n"
+                        f"THE STEP: the tester {s['did']}.\n\nA: {a}\n\nB: {b}"}], CONFIRM_FORMAT, 600, seed)
         yes += bool(r and r["answer"] == ("B" if seed % 2 else "A"))
-        if yes * 2 > VOTES or (seed + 1 - yes) * 2 > VOTES:
+        if yes * 2 > VOTES or (n + 1 - yes) * 2 > VOTES:
             break
     return yes * 2 > VOTES
 
 
-def judge(brain, request, rec, i):
-    """Is this step what a correct app does? '' if so, else what the page should have shown."""
-    msgs = [{"role": "system", "content": JUDGE}, {"role": "user", "content": the_step(request, rec, i)}]
-    a = brain.fill(msgs, JUDGE_FORMAT, 700)
-    if not a or a["difference"] not in FAULTS:      # what it noticed counts; asked for a verdict, a small model often
-        return ""                                   # describes the fault exactly and then calls it fine
-    should = (a["instead"] or a["should"]).strip()[:300]
-    return should if confirm(brain, request, rec, i, should) else ""
+def judge(brain, request, rec, i, seed=0):
+    """Is this step what a correct app does? '' if so, else what the page should have shown. A small model misses
+    things at random, so it looks twice, each time as if it were new."""
+    for look in range(LOOKS):
+        n = seed + look * VOTES
+        a = brain.fill([{"role": "system", "content": JUDGE}, {"role": "user", "content": the_step(request, rec, i)}], JUDGE_FORMAT, 800, n)
+        if not a or a["difference"] not in FAULTS:  # what it noticed counts; asked for a verdict, a small model often
+            continue                                # describes the fault exactly and then calls it fine
+        should, instead = a["should"].strip()[:400], a["instead"].strip()[:300]
+        if plainly_so(rec, i, should) or plainly_so(rec, i, instead):
+            continue
+        if all(already_so(brain, rec, i, should, n + k) for k in range(2)):
+            continue
+        if instead and already_so(brain, rec, i, instead, n):
+            continue
+        if confirm(brain, request, rec, i, instead or should, n):
+            return instead or should
+    return ""
 
 
 def look_into(brain, request, check, rec):
