@@ -232,8 +232,64 @@ LOCKED = [
 ]
 
 
+# A second sealed set, written while LOCKED was running, before anything was changed because of its results.
+LOCKED2 = [
+    Case("reading", "A reading list. I add book titles, mark them as read, and it shows how many I have read out of all of them.",
+         page("Reading list", '<h1>Books</h1><input id="i" placeholder="Book title"> <button onclick="add()">Add book</button><ul id="l"></ul><p id="s"></p>',
+              "const B=[];const g=x=>document.getElementById(x);function add(){const v=g('i').value.trim();if(!v)return;B.push({v,r:false});g('i').value='';draw()}function mark(k){B[k].r=!B[k].r;draw()}"
+              "function draw(){g('l').innerHTML=B.map((b,k)=>`<li>${b.v} ${b.r?'(read)':''} <button onclick=\"mark(${k})\">${b.r?'Mark as unread':'Mark as read'}</button></li>`).join('');g('s').textContent=B.filter(b=>b.r).length+' of '+B.length+' read'}draw();"),
+         ("B.filter(b=>b.r).length+' of '", "B.filter(b=>!b.r).length+' of '"), "it counts the unread books", r"count|read|of|0|1",
+         "S('#i','Dune');B('Add book').click();S('#i','Emma');B('Add book').click();S('#i','Ulysses');B('Add book').click();B('Mark as read').click();return Q('#s').textContent==='1 of 3 read'"),
+    Case("bmi", "A BMI calculator. I enter my height in centimeters and my weight in kilos and it shows my BMI.",
+         page("BMI", '<h1>BMI calculator</h1><p><label>Height in cm <input id="h" type="number"></label></p><p><label>Weight in kg <input id="w" type="number"></label></p><button onclick="go()">Calculate BMI</button><h2 id="o"></h2>',
+              "function go(){const h=+document.getElementById('h').value/100,w=+document.getElementById('w').value;document.getElementById('o').textContent=h&&w?'Your BMI is '+(w/(h*h)).toFixed(1):'Please enter both numbers'}"),
+         ("(w/(h*h))", "(w/h)"), "the height isn't squared", r"bmi|2\d|wrong|calculat|should",
+         "S('#h','200');S('#w','80');B('Calculate BMI').click();return T().includes('20.0')"),
+    Case("menu", "A restaurant menu with a button that shows only the vegetarian dishes, and one that shows everything again.",
+         page("Menu", '<h1>Menu</h1><button onclick="f=true;draw()">Only vegetarian</button><button onclick="f=false;draw()">Show everything</button><ul id="l"></ul>',
+              "const M=[['Tomato soup',1],['Beef burger',0],['Cheese pizza',1],['Fish and chips',0]];let f=false;function draw(){document.getElementById('l').innerHTML=M.filter(m=>!f||m[1]).map(m=>`<li>${m[0]}${m[1]?' (vegetarian)':''}</li>`).join('')}draw();"),
+         ("['Fish and chips',0]]", "['Fish and chips',2]]"), "fish counts as vegetarian", r"fish|vegetarian",
+         "B('Only vegetarian').click();return !T().includes('Fish')&&T().includes('Tomato')"),
+    Case("rps", "Rock paper scissors against the computer. I choose, it shows what the computer chose and who won, and it keeps the score.",
+         page("Rock paper scissors", '<h1>Rock paper scissors</h1><button onclick="p(0)">Rock</button><button onclick="p(1)">Paper</button><button onclick="p(2)">Scissors</button><p id="r"></p><p id="s">You 0 : 0 Computer</p>',
+              "const N=['Rock','Paper','Scissors'];let me=0,pc=0,n=0;function p(i){const c=[2,0,1,0,2,1][n++%6];const d=(i-c+3)%3;const w=d===0?'It is a draw':d===1?'You win':'The computer wins';if(d===1)me++;if(d===2)pc++;document.getElementById('r').textContent='You: '+N[i]+', computer: '+N[c]+'. '+w;document.getElementById('s').textContent='You '+me+' : '+pc+' Computer'}"),
+         ("const w=d===0?'It is a draw':d===1?'You win':'The computer wins'", "const w=d===0?'It is a draw':d===2?'You win':'The computer wins'"), "the winner is announced the wrong way round", r"win|won|beat|rock|scissors|paper",
+         "B('Rock').click();return T().includes('You win')"),
+    Case("invoice", "An invoice page. I add lines with a description, a quantity and a price, and it shows the sum plus 20 percent tax.",
+         page("Invoice", '<h1>Invoice</h1><input id="d" placeholder="Description"> <input id="q" type="number" placeholder="Quantity"> <input id="p" type="number" placeholder="Price"> <button onclick="add()">Add line</button><ul id="l"></ul><p>Sum: <b id="s">0.00</b></p><p>Tax 20%: <b id="t">0.00</b></p><p>To pay: <b id="a">0.00</b></p>',
+              "const L=[];const g=x=>document.getElementById(x);function add(){const q=+g('q').value,p=+g('p').value;if(!g('d').value||!q||!p)return;L.push([g('d').value,q,p]);g('d').value=g('q').value=g('p').value='';const s=L.reduce((a,x)=>a+x[1]*x[2],0);g('l').innerHTML=L.map(x=>`<li>${x[0]}: ${x[1]} x ${x[2].toFixed(2)}</li>`).join('');g('s').textContent=s.toFixed(2);g('t').textContent=(s*0.2).toFixed(2);g('a').textContent=(s*1.2).toFixed(2)}"),
+         ("a+x[1]*x[2]", "a+x[2]"), "the quantity is ignored", r"quantity|sum|total|pay|\d+\.00",
+         "S('#d','Paint');S('#q','3');S('#p','10');B('Add line').click();return Q('#s').textContent==='30.00'"),
+    Case("theme", "A settings page where I pick the text size small, medium or large, and the page remembers it when I open it again.",
+         page("Settings", '<h1>Reading settings</h1><p>Text size: <b id="n"></b></p><button onclick="pick(\'small\')">Small</button><button onclick="pick(\'medium\')">Medium</button><button onclick="pick(\'large\')">Large</button><p>This is how your text will look.</p>',
+              "const Z={small:'13px',medium:'17px',large:'24px'};function show(s){document.body.style.fontSize=Z[s];document.getElementById('n').textContent=s}function pick(s){localStorage.setItem('size',s);show(s)}show(localStorage.getItem('size')||'medium');"),
+         ("localStorage.setItem('size',s);", "sessionStorage.setItem('size',s);"), "the size is forgotten when the page is opened again", r"remember|again|forgot|size|medium|large|small",
+         "B('Large').click();return Q('#n').textContent==='large'", "return Q('#n').textContent==='large'"),
+    Case("queue", "A waiting line for my shop. People take a number, and I press next to call the next number.",
+         page("Queue", '<h1>Waiting line</h1><p>Now serving: <b id="c">nobody</b></p><p>Waiting: <span id="w">nobody</span></p><button onclick="take()">Take a number</button><button onclick="next()">Next</button>',
+              "let last=0,Q=[];const g=x=>document.getElementById(x);function take(){Q.push(++last);draw()}function next(){if(!Q.length)return;g('c').textContent=Q.shift();draw()}function draw(){g('w').textContent=Q.join(', ')||'nobody'}"),
+         ("g('c').textContent=Q.shift()", "g('c').textContent=Q.pop()"), "the last person is called first", r"1|first|order|next|number|last",
+         "B('Take a number').click();B('Take a number').click();B('Next').click();return Q('#c').textContent==='1'"),
+    Case("weather", "Show the weather for three cities. I choose the city from a list and see its temperature, and I can switch between Celsius and Fahrenheit.",
+         page("Weather", '<h1>Weather</h1><select id="c" aria-label="City"><option>Oslo</option><option>Madrid</option><option>Cairo</option></select> <button onclick="f=!f;draw()">Switch units</button><h2 id="t"></h2>',
+              "const W={Oslo:5,Madrid:20,Cairo:30};let f=false;const c=document.getElementById('c');function draw(){const t=W[c.value];document.getElementById('t').textContent=c.value+': '+(f?Math.round(t*9/5+32)+' °F':t+' °C')}c.onchange=draw;draw();"),
+         ("t*9/5+32", "t*9/5"), "the Fahrenheit temperature is 32 degrees too low", r"fahrenheit|°f|32|41|68|86|temperature",
+         "B('Switch units').click();return T().includes('41 °F')"),
+    Case("team", "Split my players into two teams. I add names, and they go to team A and team B in turns.",
+         page("Teams", '<h1>Teams</h1><input id="i" placeholder="Player name"> <button onclick="add()">Add player</button><h3>Team A</h3><p id="a">nobody</p><h3>Team B</h3><p id="b">nobody</p>',
+              "const A=[],B2=[];let n=0;const g=x=>document.getElementById(x);function add(){const v=g('i').value.trim();if(!v)return;(n++%2?B2:A).push(v);g('i').value='';g('a').textContent=A.join(', ')||'nobody';g('b').textContent=B2.join(', ')||'nobody'}"),
+         ("(n++%2?B2:A)", "(n++%3?B2:A)"), "team B gets two players for each one in team A", r"team|turn|a\b|b\b",
+         "for(const x of ['Ann','Bob','Cid']){S('#i',x);B('Add player').click()}return Q('#a').textContent==='Ann, Cid'"),
+    Case("countdown", "An event page with a register button. There are only 3 places, each registration takes one, and when it's full nobody else can register.",
+         page("Workshop", '<h1>Pottery workshop</h1><p>Places left: <b id="n">3</b></p><input id="i" placeholder="Your name"> <button id="b" onclick="reg()">Register</button><p id="m"></p><ul id="l"></ul>',
+              "let left=3;const g=x=>document.getElementById(x);function reg(){const v=g('i').value.trim();if(!v){g('m').textContent='Please enter your name';return}if(left<=0){g('m').textContent='Sorry, the workshop is full';return}left--;g('n').textContent=left;g('l').innerHTML+='<li>'+v.replace(/</g,'')+'</li>';g('m').textContent='See you there, '+v;g('i').value=''}"),
+         ("if(left<=0){g('m').textContent='Sorry, the workshop is full';return}", ""), "people can register when it's full", r"full|places|left|-1|more|register",
+         "for(const x of ['Ann','Bob','Cid','Dan']){S('#i',x);B('Register').click()}return T().includes('full')&&!T().includes('Dan')"),
+]
+
+
 def find(name):
-    return next(c for c in PRACTICE + REHEARSAL + LOCKED if c.name == name)
+    return next(c for c in PRACTICE + REHEARSAL + LOCKED + LOCKED2 if c.name == name)
 
 
 def caught_for_the_right_reason(case, complaint):

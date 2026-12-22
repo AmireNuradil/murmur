@@ -21,17 +21,18 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path[:0] = [HERE, os.path.dirname(os.path.dirname(HERE))]
 import requests  # noqa: E402
 
-from apps import LOCKED, PRACTICE, REHEARSAL, caught_for_the_right_reason  # noqa: E402
+from apps import LOCKED, LOCKED2, PRACTICE, REHEARSAL, caught_for_the_right_reason  # noqa: E402
 from murmur.browser import Browser  # noqa: E402
 from murmur.witness import Brain, witness  # noqa: E402
 from truth import Site  # noqa: E402
 
 LOCK = "b59bb9222e8c7fd0"          # fingerprint of the locked apps, made before the checker existed
+LOCK2 = "59c44be123e893f8"         # of the second set, made before anything was changed because of the first
 PORT = 11436
 
 
-def fingerprint():
-    return hashlib.sha256(json.dumps([list(c) for c in LOCKED]).encode()).hexdigest()[:16]
+def fingerprint(apps=LOCKED):
+    return hashlib.sha256(json.dumps([list(c) for c in apps]).encode()).hexdigest()[:16]
 
 
 def server(parallel):
@@ -52,15 +53,15 @@ def server(parallel):
 
 def main():
     a = argparse.ArgumentParser()
-    a.add_argument("which", choices=["practice", "rehearsal", "locked"])
+    a.add_argument("which", choices=["practice", "rehearsal", "locked", "locked2"])
     a.add_argument("--only", default="")
     a.add_argument("--model", default="qwen3.5:9b-q4_K_M")
     a.add_argument("--parallel", type=int, default=2)
     a.add_argument("--out", default=os.path.join(tempfile.gettempdir(), "murmur-witness"))
     a = a.parse_args()
-    if fingerprint() != LOCK:
+    if fingerprint() != LOCK or fingerprint(LOCKED2) != LOCK2:
         raise SystemExit("the locked apps were changed: the test would prove nothing")
-    cases = [c for c in {"practice": PRACTICE, "rehearsal": REHEARSAL, "locked": LOCKED}[a.which] if not a.only or c.name in a.only.split(",")]
+    cases = [c for c in {"practice": PRACTICE, "rehearsal": REHEARSAL, "locked": LOCKED, "locked2": LOCKED2}[a.which] if not a.only or c.name in a.only.split(",")]
     jobs = [(c, v) for c in cases for v in "ab"]
     os.makedirs(a.out, exist_ok=True)
     open(os.path.join(a.out, f"{a.which}.jsonl"), "w").close()

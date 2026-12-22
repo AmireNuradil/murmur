@@ -7,7 +7,7 @@ import threading
 import time
 
 sys.path.insert(1, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
-from apps import HELP, LOCKED, PRACTICE, REHEARSAL, versions  # noqa: E402
+from apps import HELP, LOCKED, LOCKED2, PRACTICE, REHEARSAL, versions  # noqa: E402
 from murmur.browser import Browser  # noqa: E402
 
 
@@ -16,7 +16,7 @@ class Site:
 
     def __init__(self):
         pages = {}
-        for c in PRACTICE + REHEARSAL + LOCKED:
+        for c in PRACTICE + REHEARSAL + LOCKED + LOCKED2:
             for v, html in zip(("a", "b"), versions(c)):
                 pages[f"/{c.name}/{v}"] = html.encode()
 
@@ -47,7 +47,7 @@ def truth(page, case):
 if __name__ == "__main__":
     t, wrong, site = time.time(), [], Site()
     with Browser() as b:
-        for c in PRACTICE + REHEARSAL + LOCKED:
+        for c in PRACTICE + REHEARSAL + LOCKED + LOCKED2:
             got = []
             for v in "ab":
                 p = b.page(f"{site.url}/{c.name}/{v}")
@@ -56,5 +56,5 @@ if __name__ == "__main__":
             if got != [True, False]:
                 wrong.append(c.name)
             print(f"{c.name:11} working page works: {got[0]!s:5}  broken page is broken: {not got[1]}")
-    print(f"{len(PRACTICE) + len(REHEARSAL)} practice + {len(LOCKED)} locked apps in {time.time() - t:.0f}s;", "wrong: " + ", ".join(wrong) if wrong else "the answer key holds")
+    print(f"{len(PRACTICE) + len(REHEARSAL)} practice + {len(LOCKED) + len(LOCKED2)} locked apps in {time.time() - t:.0f}s;", "wrong: " + ", ".join(wrong) if wrong else "the answer key holds")
     sys.exit(bool(wrong))
