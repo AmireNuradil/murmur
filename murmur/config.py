@@ -34,6 +34,10 @@ DEFAULTS = {
     "mouse_dictate_button": "x1",   # click = start, click again = stop & insert
     "mouse_enter_button": "x2",
     "mouse_passthrough_fullscreen": True,   # in fullscreen games/videos the side buttons work as normal
+    "mouse_fullscreen_apps": [         # ...except in these: people write in them, also in full screen
+        "chrome.exe", "msedge.exe", "firefox.exe", "brave.exe", "opera.exe", "vivaldi.exe", "zen.exe", "claude.exe", "chatgpt.exe",
+        "code.exe", "cursor.exe", "windowsterminal.exe", "notepad.exe", "obsidian.exe", "notion.exe", "slack.exe", "discord.exe",
+        "telegram.exe", "whatsapp.exe", "whatsapp.root.exe", "winword.exe", "powerpnt.exe", "excel.exe", "outlook.exe", "onenote.exe"],
     "mouse_passthrough_apps": ["cs2.exe", "valorant.exe", "dota2.exe", "r5apex.exe", "fortniteclient-win64-shipping.exe",
                                "overwatch.exe", "leagueoflegends.exe", "minecraft.exe", "javaw.exe"],     # click = Enter; while talking = stop, insert AND send
 

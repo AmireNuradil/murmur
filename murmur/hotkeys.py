@@ -191,7 +191,10 @@ class HotkeyEngine(threading.Thread):
             except Exception:
                 self._fg_app = ""
         games = {a.lower() for a in (self.cfg.get("mouse_passthrough_apps") or [])}
-        through = self._fg_app in games or (self.cfg.get("mouse_passthrough_fullscreen", True)
+        # Full screen usually means a game. Not in apps people write in: there the button must work, or it looks broken
+        # (measured: it was off for 30 minutes in a full-screen chat app and 200 in the browser within a week).
+        writes = self._fg_app in {a.lower() for a in (self.cfg.get("mouse_fullscreen_apps") or [])}
+        through = self._fg_app in games or (self.cfg.get("mouse_passthrough_fullscreen", True) and not writes
                                             and winapi.is_fullscreen(hwnd))
         if through != mouse.passthrough:
             mouse.passthrough = through
