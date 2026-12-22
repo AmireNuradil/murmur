@@ -273,6 +273,7 @@ section.src .seg { justify-self: start; }
 .ck-state { flex: none; font: normal 600 13.5px var(--text); color: var(--mute); display: inline-flex; align-items: center; gap: 8px; }
 .ck-state::before { content: ""; width: 9px; height: 9px; border-radius: 50%; background: var(--faint); }
 .ck-state.bad { color: var(--warn); } .ck-state.bad::before { background: var(--warn); border-radius: 2px; transform: rotate(45deg); }
+.ck-state.maybe { color: var(--memory); } .ck-state.maybe::before { background: var(--memory); border-radius: 2px; }
 .ck-state.good { color: var(--agent); } .ck-state.good::before { background: var(--agent); }
 .ck-state.dunno::before, .ck-state.wait::before { background: none; box-shadow: inset 0 0 0 2px var(--faint); }
 .ck-state.now { color: var(--ink); } .ck-state.now::before { background: var(--voice); animation: ckpulse 1.4s infinite; }
@@ -298,6 +299,8 @@ section.src .seg { justify-self: start; }
 .ck-strip figcaption { font-size: 13px; color: var(--mute); line-height: 1.45; overflow-wrap: anywhere; }
 .ck-strip figcaption b { color: var(--ink); font-weight: 600; }
 .ck-strip .here .ck-frame { outline: 3px solid var(--warn); outline-offset: 2px; }
+.ck-one.maybe .here .ck-frame { outline-color: var(--memory); }
+.ck-one.maybe .ck-told > div:first-child p:last-child { color: var(--memory); }
 .ck-strip .here figcaption { color: var(--ink); }
 .ck-zoom { width: min(1100px, 94vw); max-width: none; }
 .ck-zoom p { padding: 12px 4px; color: var(--ink); }

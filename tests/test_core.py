@@ -1657,7 +1657,7 @@ class Check(TempDir):
             f.write(self.PAGE.replace("color:#fff", "color:#000").replace("n++;", ""))      # the counter is stuck
         plan = [{"quote": "a switch that counts", "steps": [{"do": "click Switch", "then": "1"}]},
                 {"quote": "it makes coffee", "steps": [{"do": "x", "then": "y"}]}]            # nobody asked for that
-        c, r = self.run_check(self.Brain(plan, [("click", 1, "")], "Switched 1", [1, 0, 1]))
+        c, r = self.run_check(self.Brain(plan, [("click", 1, "")], "Switched 1"))
         self.assertEqual((r["verdict"], len(r["checks"]), r["error"]), ("problem", 1, ""))
         one = r["checks"][0]
         self.assertEqual((one["step"], one["should"], one["sure"]), (0, "Switched 1", False))
@@ -1672,8 +1672,10 @@ class Check(TempDir):
         with open(self.page, "w", encoding="utf-8") as f:
             f.write(self.PAGE.replace("color:#fff", "color:#000"))
         plan = [{"quote": "a switch", "steps": [{"do": "click", "then": "1"}]}]
-        _, r = self.run_check(self.Brain(plan, [("click", 1, "")], "xyz", [0, 0, 0, 0]))     # outvoted
+        _, r = self.run_check(self.Brain(plan, [("click", 1, "")], "xyz", [0] * 20))     # outvoted
         self.assertEqual((r["verdict"], r["checks"][0]["state"]), ("fine", "fine"))
+        _, r = self.run_check(self.Brain(plan, [("click", 1, "")], "xyz", [1, 1] + [0, 0] * 3 + [1, 1]))     # 2 of 5 looks
+        self.assertEqual((r["verdict"], r["checks"][0]["state"]), ("look", "look"))
         _, r = self.run_check(self.Brain(plan, [("click", 1, "")], "so"))                    # asks for what is already there
         self.assertEqual(r["verdict"], "fine")
 
@@ -1695,6 +1697,9 @@ class Check(TempDir):
         self.assertTrue(so("Clicking 'Do you deliver?' again should make the text 'Yes, every day.' disappear."))
         self.assertTrue(so("The text 'We take cards.' should appear below the button."))
         self.assertFalse(so("The text 'Yes, every day.' should still be visible."))
+        rec["steps"][0]["page"].append("Card 1 of 3")
+        rec["start"].append("Card 1 of 3")
+        self.assertTrue(so("The line 'Card 1 of 3' should remain visible."))
         self.assertFalse(so("The text 'We take cards.' should disappear."))
         self.assertFalse(so("The text 'We take cash.' should appear."))
         self.assertFalse(so("The count should be 11, not 2."))

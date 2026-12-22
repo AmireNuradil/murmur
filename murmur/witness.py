@@ -4,10 +4,12 @@ An AI that wrote an app will say it works. This looks for itself, in a hidden br
   1. plan     the person's own words -> a few things to try, each a short script
   2. try      on a fresh page: do one thing, write down what changed, take a picture, repeat
   3. facts    some things need no opinion: the page's code crashed, text nobody can see
-  4. judge    one small question per step: is this what the page should show? A whole record at once is too much
-              for a small model (it called "10 miles = 6.21 km" correct); one step at a time isn't
+  4. judge    one small question per step, starting from what the page shows. A whole record at once is too much for
+              a small model (it called "10 miles = 6.21 km" correct); one step at a time isn't
   5. confirm  what the app did against what it should have done, as A and B, without saying which is which. Only
               what loses that comparison most of the time is reported
+  6. again    real faults are found again in a fresh look, false alarms mostly aren't: 3 of 5 looks make a problem,
+              2 of 5 something for the person to look at
 
 The program does the clicking and keeps the record; the model only decides what to try and what it means.
 Measured in bench/witness (apps that work and the same apps with one hidden mistake).
@@ -23,7 +25,9 @@ log = logging.getLogger("murmur.witness")
 
 MAX_STEPS = 12              # per thing to try
 VOTES = 3                   # for a step that looks wrong
-LOOKS = 2                   # at every step
+LOOKS = 2                   # at every step; where something seems off, MORE in all
+MORE = 5
+SURE, MAYBE = 3, 2          # how many of those must come to the same end: "problem", "look at this"
 
 PLAN = """You prepare tests for a small app that an AI built for a person who can't read code.
 From the person's request, list the separate things the app must do (2 to 4), each once. For each give:
@@ -66,7 +70,7 @@ difference: compare should and shows:
   no effect        what was asked for didn't happen
   rule broken      the app allowed what the person said it must not allow
   forgotten        something is missing that had to stay, though nothing in this step removes it
-Normal habits of apps are "nothing": forms empty themselves, a button's words change with its state, a result changes only when its button is pressed, pressing the same button again closes what it opened. So is everything the request doesn't mention.
+Normal habits of apps are "nothing": forms empty themselves, a button's words change with its state, a result changes only when its button is pressed, pressing the same button again closes what it opened, choosing something leads on to the next step or page, after the last one the first comes again, and the first can't go further up or the last further down. So is everything the request doesn't mention.
 instead: if there is a fault, what the page should show instead, for the person, in a few plain words without field names; else empty."""
 
 CONFIRM = """You know how correct small apps behave. A person asked for an app and took one step in it. Two descriptions, A and B, say how things are after that step. Decide which one a correct app does.
@@ -155,14 +159,21 @@ def plain(lines):
 
 
 def changes(before, after, look_before, look_after):
-    """What a person would notice, in the order of the page: which line became what, what is new, what is gone."""
-    a, b, out = plain(before), plain(after), []
+    """What a person would notice, in the order of the page: what became what, what is new, gone, or only moved."""
+    a, b, out, new, gone = plain(before), plain(after), [], [], []
     for op, i, j, k, m in difflib.SequenceMatcher(None, a, b, autojunk=False).get_opcodes():
         if op == "equal":
             continue
-        n = min(j - i, m - k)
-        out += [f"  the line '{x}' now says '{y}'" for x, y in zip(a[i:i + n], b[k:k + n])]
-        out += [f"  new line: '{y}'" for y in b[k + n:m]] + [f"  this line is gone: '{x}'" for x in a[i + n:j]]
+        n = 0 if sorted(a[i:j]) == sorted(b[k:m]) else min(j - i, m - k)          # same lines in another order
+        out += [f"  the line '{x}' now says '{y}'" for x, y in zip(a[i:i + n], b[k:k + n]) if x != y]
+        new += b[k + n:m]
+        gone += a[i + n:j]
+    for x in [x for x in new if x in gone]:
+        new.remove(x)
+        gone.remove(x)
+        at = b.index(x)
+        out.append(f"  the line '{x}' moved {'up' if at < a.index(x) else 'down'}: now {'under ' + repr(b[at - 1]) if at else 'at the top'}")
+    out += [f"  new line: '{y}'" for y in new] + [f"  this line is gone: '{x}'" for x in gone]
     if look_before != look_after:
         out.append(f"  the whole page changed from {look_before} to {look_after}")
     return "\n".join(out[:24]) or "  nothing on the page changed"
@@ -227,7 +238,10 @@ def beside(lines, n):
     for k, how in ((at, "in the line"), (at - 1, "under"), (at - 2, "under")):        # its own line, else what stands above it
         words = re.sub(r"\s+", " ", re.sub(r'\[\d+\] [a-z ]+"[^"]*"(?: \([^)]*\))*|\[\d+\] (?:checkbox|radio) *(?:"[^"]*")? \(\w+\)', " ", lines[k])).strip(" |") if k >= 0 else ""
         if words:
-            return f" {how} '{words[:60]}'"
+            like = [x for x in lines if me in plain([x])[0]]
+            place = like.index(lines[at]) if len(like) > 1 and lines[at] in like else -1
+            where = f" (the {'first' if place == 0 else 'last'} of {len(like)} lines like this)" if place in (0, len(like) - 1) and place >= 0 else ""
+            return f" {how} '{words[:60]}'{where}"
     return ""
 
 
@@ -326,9 +340,11 @@ def plainly_so(rec, i, wish):
     was, now = [q in text(old) for q in named], [q in text(new) for q in named]
     if GONE.search(wish) and not re.search(r"(?i)\b(still|stay|remain|instead|not|only)\b|n't", wish):
         return all(was) and not any(now)
-    if THERE.search(wish) and not re.search(r"(?i)\b(not|no|never|only|instead|without)\b|n't", wish) and not GONE.search(wish):
-        return all(now) and not any(was)
-    return False
+    if GONE.search(wish) or re.search(r"(?i)\b(not|no|never|only|instead|without)\b|n't", wish):
+        return False
+    if re.search(r"(?i)\b(still|stays?|remains?|keeps?)\b", wish):
+        return all(was) and all(now)
+    return bool(THERE.search(wish)) and all(now) and not any(was)
 
 
 def already_so(brain, rec, i, should, seed=0):
@@ -355,37 +371,49 @@ def confirm(brain, request, rec, i, should, first=0):
     return yes * 2 > VOTES
 
 
-def judge(brain, request, rec, i, seed=0):
-    """Is this step what a correct app does? '' if so, else what the page should have shown. A small model misses
-    things at random, so it looks twice, each time as if it were new."""
-    for look in range(LOOKS):
-        n = seed + look * VOTES
-        a = brain.fill([{"role": "system", "content": JUDGE}, {"role": "user", "content": the_step(request, rec, i)}], JUDGE_FORMAT, 800, n)
-        if not a or a["difference"] not in FAULTS:  # what it noticed counts; asked for a verdict, a small model often
-            continue                                # describes the fault exactly and then calls it fine
-        should, instead = a["should"].strip()[:400], a["instead"].strip()[:300]
-        if plainly_so(rec, i, should) or plainly_so(rec, i, instead):
-            continue
-        if all(already_so(brain, rec, i, should, n + k) for k in range(2)):
-            continue
-        if instead and already_so(brain, rec, i, instead, n):
-            continue
-        if confirm(brain, request, rec, i, instead or should, n):
-            return instead or should
-    return ""
+def look_once(brain, request, rec, i, seed):
+    """One fresh look at a step: '' if the app did what a correct one does, else what the page should have shown."""
+    a = brain.fill([{"role": "system", "content": JUDGE}, {"role": "user", "content": the_step(request, rec, i)}], JUDGE_FORMAT, 800, seed)
+    if not a or a["difference"] not in FAULTS:      # what it noticed counts; asked for a verdict, a small model often
+        return ""                                   # describes the fault exactly and then calls it fine
+    should, instead = a["should"].strip()[:400], a["instead"].strip()[:300]
+    if plainly_so(rec, i, should) or plainly_so(rec, i, instead):
+        return ""
+    if all(already_so(brain, rec, i, should, seed + k) for k in range(2)) or (instead and already_so(brain, rec, i, instead, seed)):
+        return ""
+    return (instead or should) if confirm(brain, request, rec, i, instead or should, seed) else ""
+
+
+def judge(brain, request, rec, i):
+    """(what the page should have shown, how many of MORE looks say so)."""
+    hits = []
+    for n in range(MORE):
+        r = look_once(brain, request, rec, i, n * 10)
+        if r:
+            hits.append(r)
+        left = MORE - 1 - n
+        if (n + 1 >= LOOKS and not hits) or len(hits) >= SURE or len(hits) + left < MAYBE:
+            break
+    return (hits[0] if hits else ""), len(hits)
 
 
 def look_into(brain, request, check, rec):
-    """What to say about one check: {"state": problem / fine / unsure, "step", "saw", "should"}."""
+    """What to say about one check: {"state": problem / look / fine / unsure, "step", "saw", "should"}."""
     for i, wrong, should in facts(rec):
         return {"state": "problem", "sure": True, "step": i, "saw": wrong, "should": should}
     if not any(not s["problem"] for s in rec["steps"]):
         return {"state": "unsure", "step": None, "saw": "I couldn't find a way to try this.", "should": ""}
+    maybe = None
     for i, s in enumerate(rec["steps"]):
-        should = "" if s["problem"] or only_preparing(rec, i) else judge(brain, request, rec, i)
-        if should:
-            return {"state": "problem", "sure": False, "step": i, "saw": saw(rec, i), "should": should}
-    return {"state": "fine", "step": None, "saw": "", "should": ""}
+        if s["problem"] or only_preparing(rec, i):
+            continue
+        should, times = judge(brain, request, rec, i)
+        if times >= MAYBE:
+            found = {"state": "problem" if times >= SURE else "look", "sure": False, "step": i, "saw": saw(rec, i), "should": should}
+            if times >= SURE:
+                return found
+            maybe = maybe or found
+    return maybe or {"state": "fine", "step": None, "saw": "", "should": ""}
 
 
 def saw(rec, i):
@@ -398,6 +426,9 @@ def saw(rec, i):
             a, b = short(m.group(1)), short(m.group(2))
             if a != b:
                 out.append((f"“{a}” became “{b}”", bool(re.search(FIELD, m.group(2)))))
+        elif re.match(r"the line '.*' moved (up|down)", x):
+            m = re.match(r"the line '(.*)' moved (up|down)", x)
+            out.append((f"“{short(m.group(1))}” moved {m.group(2)}", False))
         elif x.startswith("new line: "):
             out.append((f"“{short(x[11:-1])}” appeared", False))
         elif x.startswith("this line is gone: "):
@@ -421,7 +452,7 @@ def short(line):
 
 def overall(checks):
     states = [c["state"] for c in checks]
-    return "problem" if "problem" in states else "unsure" if "unsure" in states or not states else "fine"
+    return "problem" if "problem" in states else "look" if "look" in states else "unsure" if "unsure" in states or not states else "fine"
 
 
 def witness(brain, open_page, request, tell=lambda **k: None):

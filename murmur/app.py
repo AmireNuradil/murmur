@@ -416,7 +416,7 @@ class Controller:
             return
         n = sum(c["state"] == "problem" for c in report["checks"])
         self.ui(self.overlay.flash, report["error"][:80] if report["error"] and not n else f"Check done: {n} problem{'s' if n != 1 else ''} found" if n else
-                "Check done: no problem found" if report["verdict"] == "fine" else "Check done: I couldn't tell", 5)
+                "Check done: one thing to look at" if report["verdict"] == "look" else "Check done: no problem found" if report["verdict"] == "fine" else "Check done: I couldn't tell", 5)
 
     def _auto_savepoints(self):
         """Projects you chose get a save point by themselves when something changed."""

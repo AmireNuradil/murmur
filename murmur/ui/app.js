@@ -601,7 +601,7 @@ async function words(main) {
 const CK = { target: "", name: "", request: "", folder: "", timer: 0 };
 const baseName = p => String(p || "").replace(/[\\/]+$/, "").split(/[\\/]/).pop();
 const didText = s => esc(s.charAt(0).toUpperCase() + s.slice(1)).replace(/(?:text box|text area|number box|password box|email box|search box|date box|button|link|clickable|list) (&quot;)/g, "$1").replace(/&quot;(.*?)&quot;/g, "<b>$1</b>").replace(/&#39;(.*?)&#39;/g, "<b>$1</b>");
-const STATE = { problem: ["Problem", "bad"], fine: ["Looks right", "good"], unsure: ["Couldn't tell", "dunno"], "": ["Waiting", "wait"] };
+const STATE = { problem: ["Problem", "bad"], look: ["Look at this", "maybe"], fine: ["Looks right", "good"], unsure: ["Couldn't tell", "dunno"], "": ["Waiting", "wait"] };
 
 async function check(main, open) {
   clearTimeout(CK.timer);
@@ -624,7 +624,7 @@ async function check(main, open) {
     </form>
     ${D.reports.length ? `<section class="ck-past"><h2>Earlier checks</h2><div class="rows">${D.reports.slice(0, 8).map(r => `
       <button class="r ck-row" data-id="${esc(r.id)}"><div><span>${esc(r.title || r.url)}</span><small>${when(r.ts)}: ${esc(r.request.slice(0, 90))}${r.request.length > 90 ? "…" : ""}</small></div>
-        <em class="ck-state ${r.verdict === "problem" ? "bad" : r.verdict === "fine" ? "good" : "dunno"}">${r.verdict === "problem" ? `${r.problems} problem${r.problems > 1 ? "s" : ""}` : r.verdict === "fine" ? "No problem found" : "Couldn't tell"}</em></button>`).join("")}</div></section>` : ""}
+        <em class="ck-state ${r.verdict === "problem" ? "bad" : r.verdict === "look" ? "maybe" : r.verdict === "fine" ? "good" : "dunno"}">${r.verdict === "problem" ? `${r.problems} problem${r.problems > 1 ? "s" : ""}` : r.verdict === "look" ? "Something to look at" : r.verdict === "fine" ? "No problem found" : "Couldn't tell"}</em></button>`).join("")}</div></section>` : ""}
     <section class="ck-save" id="cksave"></section></div>`;
   const err = m => { const e = $("#ckerr"); e.textContent = m || ""; e.hidden = !m; };
   $("#ckt").oninput = () => { CK.target = $("#ckt").value; mark(); };
@@ -679,17 +679,17 @@ const frame = (jpg, p, alt = "The page as Murmur saw it") => `<img src="data:ima
 async function checkReport(main, id) {
   const r = await api("check/report?id=" + encodeURIComponent(id));
   if (r.error && !r.checks) { main.innerHTML = `<p class="empty">${esc(r.error)}</p>`; return; }
-  const bad = r.checks.filter(c => c.state === "problem").length, fine = r.checks.filter(c => c.state === "fine").length;
-  const head = bad ? `I found ${bad === 1 ? "a problem" : bad + " problems"}` : r.verdict === "fine" ? "I found no problem" : r.error ? "I couldn't finish" : "I couldn't tell";
-  const sub = bad ? `${fine ? `${fine} other thing${fine > 1 ? "s" : ""} looked right. ` : ""}Look at the pictures to see if you agree.` : r.verdict === "fine" ? `I tried ${fine === 1 ? "one thing" : fine + " things"} and each did what you asked for. That doesn't prove everything else works.` : r.error && r.error !== "stopped" ? r.error : "See below for what I tried.";
+  const bad = r.checks.filter(c => c.state === "problem").length, look = r.checks.filter(c => c.state === "look").length, fine = r.checks.filter(c => c.state === "fine").length;
+  const head = bad ? `I found ${bad === 1 ? "a problem" : bad + " problems"}` : look ? (look === 1 ? "One thing to look at" : `${look} things to look at`) : r.verdict === "fine" ? "I found no problem" : r.error ? "I couldn't finish" : "I couldn't tell";
+  const sub = bad ? `${fine ? `${fine} other thing${fine > 1 ? "s" : ""} looked right. ` : ""}Look at the pictures to see if you agree.` : look ? "I'm not sure this is wrong. The pictures show what happened, so you can decide in a moment." : r.verdict === "fine" ? `I tried ${fine === 1 ? "one thing" : fine + " things"} and each did what you asked for. That doesn't prove everything else works.` : r.error && r.error !== "stopped" ? r.error : "See below for what I tried.";
   main.innerHTML = `<div class="page"><header><button class="ghost small ck-back" id="ckback">All checks</button><h1>${head}</h1><p class="mute wide-line">${esc(sub)}</p>
       <p class="faint">${esc(r.title)}, ${when(r.ts)}, took ${r.seconds < 90 ? r.seconds + " seconds" : Math.round(r.seconds / 60) + " minutes"}. You asked for: “${esc(r.request)}”</p></header>
     ${r.checks.map((c, k) => { const [t, cls] = STATE[c.state] || STATE.unsure; return `
     <section class="ck-one ${cls}"><header><h2>“${esc(c.quote)}”</h2><em class="ck-state ${cls}">${t}</em></header>
-      ${c.state === "problem" ? `<div class="ck-told"><div><p class="label">What happened</p><p>${esc(c.saw)}</p></div><div><p class="label">What should happen</p><p>${esc(c.should)}</p></div></div>
-      <div class="row"><button class="primary small" data-copy="${k}">Copy for your AI</button><span class="faint">${c.sure ? "This is a fact from the page itself." : "This is Murmur's judgment."}</span></div>` : c.state === "unsure" ? `<p class="mute">${esc(c.saw)}</p>` : ""}
+      ${c.state === "problem" || c.state === "look" ? `<div class="ck-told"><div><p class="label">What happened</p><p>${esc(c.saw)}</p></div><div><p class="label">${c.state === "look" ? "What I expected" : "What should happen"}</p><p>${esc(c.should)}</p></div></div>
+      <div class="row"><button class="primary small" data-copy="${k}">Copy for your AI</button><span class="faint">${c.sure ? "This is a fact from the page itself." : c.state === "look" ? "Only if you agree." : "This is Murmur's judgment."}</span></div>` : c.state === "unsure" ? `<p class="mute">${esc(c.saw)}</p>` : ""}
       <div class="ck-strip" tabindex="0" aria-label="What Murmur did, step by step">${[c.record, ...c.record.steps].map((s, i) => `
-        <figure class="${c.state === "problem" && c.step === i - 1 ? "here" : ""}"><div class="ck-frame" data-pic="${esc(s.picture || "")}" data-pt="${s.point ? s.point.join(",") : ""}"></div>
+        <figure class="${c.step === i - 1 && c.state !== "fine" && c.step !== null ? "here" : ""}"><div class="ck-frame" data-pic="${esc(s.picture || "")}" data-pt="${s.point ? s.point.join(",") : ""}"></div>
           <figcaption>${i ? `${i}. ${didText(s.did)}` : "The page at the start"}${s.problem ? ` <span class="faint">(wasn't possible)</span>` : ""}</figcaption></figure>`).join("")}</div></section>`; }).join("")}
     <div class="row"><button class="ghost" id="ckagain">Check again</button><button class="ghost danger" id="ckdel">Delete this report</button></div></div>`;
   $("#ckback").onclick = () => go("check");

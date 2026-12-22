@@ -283,7 +283,7 @@ class Checks:
         except (OSError, ValueError):
             raise Refused("There is no such report.")
         for c in r["checks"]:
-            if c["state"] == "problem":
+            if c["state"] in ("problem", "look"):
                 c["for_ai"] = for_your_ai(r["request"], c)
         return r
 
@@ -295,7 +295,7 @@ class Checks:
             except (Refused, KeyError):
                 continue
             out.append({k: r[k] for k in ("id", "ts", "url", "title", "request", "verdict", "error", "seconds")} |
-                       {"problems": sum(c["state"] == "problem" for c in r["checks"]), "tried": len(r["checks"])})
+                       {"problems": sum(c["state"] == "problem" for c in r["checks"]), "looks": sum(c["state"] == "look" for c in r["checks"]), "tried": len(r["checks"])})
         return out
 
     def picture(self, rid, name):
