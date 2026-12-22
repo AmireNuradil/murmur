@@ -1737,6 +1737,8 @@ class Check(TempDir):
         self.assertEqual(ch(["People in total: 0"], ["John", "People in total: 1"]), ["the line 'People in total: 0' now says 'People in total: 1'", "new line: 'John'"])
         self.assertEqual(ch(["Zoe", "Bob", "Mia"], ["Bob", "Mia", "Zoe"]), ["the line 'Zoe' moved down: now under 'Mia'"])
         self.assertEqual(ch(["0"], ["-2"]), ["the line '0' now says '-2'"])
+        songs = ["Night Train", "Blue Sky", "Old River"], ["Night Train", "Old River", "Blue Sky"]
+        self.assertEqual(self.w.changes(*songs, "", "", "clicked button \"Down\" in the line 'Blue Sky'").strip(), "the line 'Blue Sky' moved down: now under 'Old River'")
         self.assertEqual(ch(["Paris", "Total"], ["Total"]), ["this line is gone: 'Paris'"])
         self.assertEqual(ch(["Size", "Small Medium"], ["Flavour", "Lemon Vanilla"])[-1][:16], "this line is gon")
         self.assertEqual(ch(["same"], ["same"]), ["nothing on the page changed"])

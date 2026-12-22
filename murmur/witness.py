@@ -166,8 +166,9 @@ def _alike(x, y):
     return difflib.SequenceMatcher(None, plain_x, plain_y, autojunk=False).ratio()
 
 
-def changes(before, after, look_before, look_after):
-    """What a person would notice, in the order of the page: what became what, what is new, gone, or only moved."""
+def changes(before, after, look_before, look_after, did=""):
+    """What a person would notice, in the order of the page: what became what, what is new, gone, or only moved. When
+    two lines change places, the one that was clicked is the one that moved."""
     a, b, out, new, gone = plain(before), plain(after), [], [], []
     for op, i, j, k, m in difflib.SequenceMatcher(None, a, b, autojunk=False).get_opcodes():
         if op == "equal":
@@ -190,9 +191,13 @@ def changes(before, after, look_before, look_after):
         out += [f"  the line '{left[p]}' now says '{right[q]}'" for q, p in sorted(same.items())]
         new += [y for q, y in enumerate(right) if q not in same]
         gone += [x for p, x in enumerate(left) if p not in same.values()]
-    for x in [x for x in new if x in gone]:
+    moved = [x for x in new if x in gone]
+    for x in moved:
         new.remove(x)
         gone.remove(x)
+    clicked = re.search(r"in the line '(.+?)'", did)
+    mine = [x for x in a if clicked and clicked.group(1) in x and x in b and a.index(x) != b.index(x)]
+    for x in (mine[:1] if len(moved) == 1 and mine else moved):
         at = b.index(x)
         out.append(f"  the line '{x}' moved {'up' if at < a.index(x) else 'down'}: now {'under ' + repr(b[at - 1]) if at else 'at the top'}")
     out += [f"  new line: '{y}'" for y in new] + [f"  this line is gone: '{x}'" for x in gone]
@@ -217,7 +222,7 @@ def before(rec, i):
 
 def result(rec, i):
     s, b = rec["steps"][i], before(rec, i)
-    out = f"  it wasn't possible: {s['problem']}" if s["problem"] else changes(b["page"], s["page"], b["look"], s["look"])
+    out = f"  it wasn't possible: {s['problem']}" if s["problem"] else changes(b["page"], s["page"], b["look"], s["look"], s["did"])
     return "\n".join([out] + ["  " + n for n in s["notes"]])
 
 
