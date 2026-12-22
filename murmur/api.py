@@ -562,6 +562,78 @@ class Api:
         return share_stats(self.ctl.history.all(), period)
 
     # ------------------------------------------------------------------ misc
+    # ------------------------------------------------------------------ check and save points
+    def _told(self, fn, *a, **k):
+        """Run something that may refuse with a sentence for the person."""
+        from . import checks, savepoints
+        try:
+            return fn(*a, **k)
+        except (checks.Refused, savepoints.Refused) as e:
+            return {"error": str(e)}
+
+    def r_check(self):
+        return self.ctl.checks.status() | {"reports": self.ctl.checks.list()[:30]}
+
+    def r_check_apps(self):
+        from .checks import running_apps
+        return {"apps": running_apps(skip={self.server.server_address[1]} if self.server else ())}
+
+    def r_check_status(self):
+        return self.ctl.checks.status()
+
+    def r_check_start(self, target, request):
+        return self._told(self.ctl.checks.start, target, request)
+
+    def r_check_stop(self):
+        self.ctl.checks.stop()
+        return {"ok": True}
+
+    def r_check_report(self, id):
+        return self._told(self.ctl.checks.report, id)
+
+    def r_check_picture(self, id, name):
+        return self._told(lambda: {"jpg": base64.b64encode(self.ctl.checks.picture(id, name)).decode()})
+
+    def r_check_delete(self, id, confirm=False):
+        if confirm is not True:
+            return {"error": "not confirmed"}
+        return self._told(self.ctl.checks.delete, id) or {"ok": True}
+
+    def r_save(self, folder=""):
+        s = self.ctl.savepoints
+        projects = s.projects()
+        folder = folder or next((p["folder"] for p in projects if p["exists"]), "")
+        out = {"projects": projects, "folder": folder, "points": [], "auto": folder in (self.ctl.cfg.get("savepoint_folders") or [])}
+        return out | (self._told(lambda: {"points": s.list(folder)}) if folder else {})
+
+    def r_save_create(self, folder, label=""):
+        return self._told(lambda: {"point": self.ctl.savepoints.create(folder, label)})
+
+    def r_save_compare(self, folder, id):
+        return self._told(self.ctl.savepoints.compare, folder, id)
+
+    def r_save_restore(self, folder, id, confirm=False):
+        if confirm is not True:
+            return {"error": "not confirmed"}
+        return self._told(self.ctl.savepoints.restore, folder, id)
+
+    def r_save_auto(self, folder, on):
+        """Save this project by itself whenever something changed."""
+        def go():
+            from .savepoints import check_folder
+            f = check_folder(folder)
+            now = [x for x in self.ctl.cfg.get("savepoint_folders") or [] if x != f]
+            self.ctl.cfg.update(savepoint_folders=now + ([f] if on else []))
+            return {"ok": True}
+        return self._told(go)
+
+    def r_save_forget(self, folder, confirm=False):
+        if confirm is not True:
+            return {"error": "not confirmed"}
+        self.r_save_auto(folder, False)
+        self.ctl.savepoints.delete_project(folder)
+        return {"ok": True}
+
     def r_action(self, name, **kw):
         c = self.ctl
         if name == "pause":

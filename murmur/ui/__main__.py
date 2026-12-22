@@ -118,6 +118,15 @@ class Bridge:
         finally:
             u32.CloseClipboard()
 
+    def pick(self, what="folder"):
+        """Windows' own dialog to choose a project folder or a page (.html). '' if closed."""
+        w = webview.windows[0]
+        if what == "folder":
+            r = w.create_file_dialog(webview.FileDialog.FOLDER)
+        else:
+            r = w.create_file_dialog(webview.FileDialog.OPEN, file_types=("Web pages (*.html;*.htm)",))
+        return (r[0] if isinstance(r, (list, tuple)) else r) if r else ""
+
     def show_file(self, path):
         if path and os.path.exists(path):
             subprocess.Popen(["explorer", "/select,", os.path.normpath(path)])

@@ -44,7 +44,7 @@ async function refreshState() {
   l.title = S.paused ? "Resume the hotkeys and mouse buttons" : "Pause the hotkeys and mouse buttons";
   const n = (S.added || []).length;
   $("#editionLbl").textContent = n ? `${n} module${n > 1 ? "s" : ""} added` : "Empty: add modules";
-  const need = { history: "dictation", words: "dictation", timeline: "screen_text", agent: "ask" };
+  const need = { history: "dictation", words: "dictation", timeline: "screen_text", agent: "ask", check: "check" };
   const needAny = { models: ["editor", "ask", "voice_replies"] };
   document.querySelectorAll("#nav button").forEach(b => {
     const id = need[b.dataset.page], any = needAny[b.dataset.page];
@@ -61,7 +61,7 @@ function go(p) {
   page = p;
   document.querySelectorAll("#nav button").forEach(b => b.setAttribute("aria-current", b.dataset.page === p ? "page" : "false"));
   const main = $("#main"); main.innerHTML = ""; main.scrollTop = 0;
-  ({ home, modules, models, timeline, history, words, agent, settings, share }[p] || home)(main, at).catch(e => { if (e.message !== "offline") main.innerHTML = `<p class="empty">Couldn't load this page: ${esc(e.message)}</p>`; });
+  ({ home, modules, models, timeline, history, words, agent, check, settings, share }[p] || home)(main, at).catch(e => { if (e.message !== "offline") main.innerHTML = `<p class="empty">Couldn't load this page: ${esc(e.message)}</p>`; });
 }
 
 /* ------------------------------------------------------------------ home */
@@ -594,6 +594,146 @@ async function words(main) {
   main.querySelectorAll("[data-addword]").forEach(b => b.onclick = async () => {
     await api("settings", { dictionary: [...new Set([...(C.dictionary || []), b.dataset.addword])] }); toast(`Added ${b.dataset.addword}`); go("words"); });
 }
+
+/* ------------------------------------------------------------------ check: is it really done? */
+const CK = { target: "", name: "", request: "", folder: "", timer: 0 };
+const baseName = p => String(p || "").replace(/[\\/]+$/, "").split(/[\\/]/).pop();
+const didText = s => esc(s.charAt(0).toUpperCase() + s.slice(1)).replace(/(?:text box|text area|number box|password box|email box|search box|date box|button|link|clickable|list) (&quot;)/g, "$1").replace(/&quot;(.*?)&quot;/g, "<b>$1</b>").replace(/&#39;(.*?)&#39;/g, "<b>$1</b>");
+const STATE = { problem: ["Problem", "bad"], fine: ["Looks right", "good"], unsure: ["Couldn't tell", "dunno"], "": ["Waiting", "wait"] };
+
+async function check(main, open) {
+  clearTimeout(CK.timer);
+  const D = await api("check");
+  if (D.running) return checkLive(main);
+  if (open) return checkReport(main, open);
+  main.innerHTML = `<div class="page"><header><h1>Is it really done?</h1>
+      <p class="mute wide-line">Your AI says the app works. Murmur opens it in a hidden browser, uses it the way a person would, and shows you what really happened.</p></header>
+    <form class="ck-form" id="ckf">
+      <div class="block"><label for="ckt">The app</label>
+        <div class="ck-apps" id="ckapps" aria-live="polite"><span class="faint">Looking for apps running on this PC…</span></div>
+        <div class="row nowrap"><input type="text" id="ckt" placeholder="localhost:3000, or choose a page file" value="${esc(CK.target)}" spellcheck="false" autocomplete="off">
+          <button type="button" class="ghost" id="ckfile">Choose a page…</button></div></div>
+      <div class="block"><label for="ckr">What did you ask your AI for?</label>
+        <textarea id="ckr" placeholder="A to-do list where I can add tasks, tick them off and delete them. It has to remember everything.">${esc(CK.request)}</textarea>
+        <p class="faint">Say it like you said it to your AI${has("dictation") ? ": press the mouse button and talk" : ""}. Murmur only checks what you asked for.</p></div>
+      <div class="row"><button class="primary" id="ckgo">Check it</button>
+        <span class="faint">It really uses the app, so it can add, change and delete things in it. Takes a few minutes.</span></div>
+      <p class="status bad" id="ckerr" role="alert" hidden></p>
+    </form>
+    ${D.reports.length ? `<section class="ck-past"><h2>Earlier checks</h2><div class="rows">${D.reports.slice(0, 8).map(r => `
+      <button class="r ck-row" data-id="${esc(r.id)}"><div><span>${esc(r.title || r.url)}</span><small>${when(r.ts)}: ${esc(r.request.slice(0, 90))}${r.request.length > 90 ? "…" : ""}</small></div>
+        <em class="ck-state ${r.verdict === "problem" ? "bad" : r.verdict === "fine" ? "good" : "dunno"}">${r.verdict === "problem" ? `${r.problems} problem${r.problems > 1 ? "s" : ""}` : r.verdict === "fine" ? "No problem found" : "Couldn't tell"}</em></button>`).join("")}</div></section>` : ""}
+    <section class="ck-save" id="cksave"></section></div>`;
+  const err = m => { const e = $("#ckerr"); e.textContent = m || ""; e.hidden = !m; };
+  $("#ckt").oninput = () => { CK.target = $("#ckt").value; mark(); };
+  $("#ckr").oninput = () => { CK.request = $("#ckr").value; };
+  $("#ckfile").onclick = async () => { const f = await window.pywebview.api.pick("page"); if (f) { $("#ckt").value = CK.target = f; mark(); } };
+  $("#ckf").onsubmit = async ev => {
+    ev.preventDefault(); err("");
+    const b = $("#ckgo"); b.disabled = true;
+    const r = await api("check/start", { target: $("#ckt").value, request: $("#ckr").value });
+    b.disabled = false;
+    if (r.error) return err(r.error);
+    go("check");
+  };
+  main.querySelectorAll(".ck-row").forEach(b => b.onclick = () => { main.innerHTML = ""; main.scrollTop = 0; checkReport(main, b.dataset.id); });
+  const mark = () => main.querySelectorAll("#ckapps button").forEach(b => b.setAttribute("aria-pressed", b.dataset.url === $("#ckt").value));
+  savePoints($("#cksave"));
+  const apps = (await api("check/apps")).apps;
+  const box = $("#ckapps"); if (!box) return;
+  box.innerHTML = apps.length ? apps.map(a => `<button type="button" class="ghost small" data-url="${esc(a.url)}" aria-pressed="false">${esc(a.title)} <span class="faint">${esc(a.url.replace(/^http:\/\/|\/$/g, ""))}</span></button>`).join("")
+    : `<span class="faint">No running app found. Start yours (your AI knows how), or choose its page file.</span>`;
+  box.querySelectorAll("button").forEach(b => b.onclick = () => { $("#ckt").value = CK.target = b.dataset.url; mark(); });
+  if (apps.length === 1 && !$("#ckt").value) { $("#ckt").value = CK.target = apps[0].url; }
+  mark();
+}
+
+/* the check while it runs: what Murmur sees right now */
+async function checkLive(main) {
+  main.innerHTML = `<div class="page"><header><h1>Murmur is using your app</h1><p class="mute" id="ckdoing">Opening it…</p></header>
+    <div class="ck-live"><div class="ck-frame big" id="ckpic"><p class="faint">The first picture comes in a moment.</p></div>
+      <ol class="ck-plan" id="ckplan"></ol></div>
+    <div class="row"><button class="ghost" id="ckstop">Stop</button><span class="faint">You can close this window or do something else. Murmur tells you when it's done.</span></div></div>`;
+  $("#ckstop").onclick = async () => { $("#ckstop").disabled = true; $("#ckdoing").textContent = "Stopping…"; await api("check/stop", {}); };
+  let shown = "";
+  const tick = async () => {
+    if (page !== "check" || !$("#ckplan")) return;
+    const s = await api("check/status"), n = s.now;
+    if (!s.running) { go("check"); if (n && n.id && n.error !== "stopped") { $("#main").innerHTML = ""; checkReport($("#main"), n.id); } return; }
+    $("#ckplan").innerHTML = n.plan.map((c, i) => { const now = i === n.check && !c.state; const [t, k] = now ? ["Trying it", "now"] : STATE[c.state] || STATE[""];
+      return `<li class="${k}"><q>${esc(c.quote)}</q><em class="ck-state ${k}">${t}</em></li>`; }).join("") || `<li class="wait">Reading what you asked for…</li>`;
+    const last = n.steps[n.steps.length - 1];
+    if (!$("#ckstop").disabled) $("#ckdoing").innerHTML = n.stage === "start" ? "Waking up the model…" : n.stage === "plan" ? "Deciding what to try…" : n.stage === "judge" ? "Thinking about what it saw…" : last ? didText(last) : "Looking at the page…";
+    if (n.picture && n.picture !== shown) {
+      const r = await api(`check/picture?id=${n.id}&name=${n.picture}`);
+      if (r.jpg && $("#ckpic")) { shown = n.picture; $("#ckpic").innerHTML = frame(r.jpg, n.point); }
+    }
+    CK.timer = setTimeout(() => tick().catch(() => {}), 900);
+  };
+  await tick();
+}
+const frame = (jpg, p, alt = "The page as Murmur saw it") => `<img src="data:image/jpeg;base64,${jpg}" alt="${esc(alt)}">${p ? `<i class="ring" style="left:${p[0] / 11}%;top:${p[1] / 7.6}%"></i>` : ""}`;
+
+async function checkReport(main, id) {
+  const r = await api("check/report?id=" + encodeURIComponent(id));
+  if (r.error && !r.checks) { main.innerHTML = `<p class="empty">${esc(r.error)}</p>`; return; }
+  const bad = r.checks.filter(c => c.state === "problem").length, fine = r.checks.filter(c => c.state === "fine").length;
+  const head = bad ? `I found ${bad === 1 ? "a problem" : bad + " problems"}` : r.verdict === "fine" ? "I found no problem" : r.error ? "I couldn't finish" : "I couldn't tell";
+  const sub = bad ? `${fine ? `${fine} other thing${fine > 1 ? "s" : ""} looked right. ` : ""}Look at the pictures to see if you agree.` : r.verdict === "fine" ? `I tried ${fine === 1 ? "one thing" : fine + " things"} and each did what you asked for. That doesn't prove everything else works.` : r.error && r.error !== "stopped" ? r.error : "See below for what I tried.";
+  main.innerHTML = `<div class="page"><header><button class="ghost small ck-back" id="ckback">All checks</button><h1>${head}</h1><p class="mute wide-line">${esc(sub)}</p>
+      <p class="faint">${esc(r.title)}, ${when(r.ts)}, took ${r.seconds < 90 ? r.seconds + " seconds" : Math.round(r.seconds / 60) + " minutes"}. You asked for: “${esc(r.request)}”</p></header>
+    ${r.checks.map((c, k) => { const [t, cls] = STATE[c.state] || STATE.unsure; return `
+    <section class="ck-one ${cls}"><header><h2>“${esc(c.quote)}”</h2><em class="ck-state ${cls}">${t}</em></header>
+      ${c.state === "problem" ? `<div class="ck-told"><div><p class="label">What happened</p><p>${esc(c.saw)}</p></div><div><p class="label">What should happen</p><p>${esc(c.should)}</p></div></div>
+      <div class="row"><button class="primary small" data-copy="${k}">Copy for your AI</button><span class="faint">${c.sure ? "This is a fact from the page itself." : "This is Murmur's judgment."}</span></div>` : c.state === "unsure" ? `<p class="mute">${esc(c.saw)}</p>` : ""}
+      <div class="ck-strip" tabindex="0" aria-label="What Murmur did, step by step">${[c.record, ...c.record.steps].map((s, i) => `
+        <figure class="${c.state === "problem" && c.step === i - 1 ? "here" : ""}"><div class="ck-frame" data-pic="${esc(s.picture || "")}" data-pt="${s.point ? s.point.join(",") : ""}"></div>
+          <figcaption>${i ? `${i}. ${didText(s.did)}` : "The page at the start"}${s.problem ? ` <span class="faint">(wasn't possible)</span>` : ""}</figcaption></figure>`).join("")}</div></section>`; }).join("")}
+    <div class="row"><button class="ghost" id="ckagain">Check again</button><button class="ghost danger" id="ckdel">Delete this report</button></div></div>`;
+  main.scrollTop = 0;
+  $("#ckback").onclick = () => go("check");
+  $("#ckagain").onclick = () => { CK.target = /^file:/.test(r.url) ? decodeURIComponent(r.url.replace(/^file:\/\/\//, "")) : r.url; CK.request = r.request; go("check"); };
+  $("#ckdel").onclick = async () => { if (await confirmBox("Delete this report?", "The report and its pictures are deleted from this PC.", "Delete")) { await api("check/delete", { id, confirm: true }); go("check"); } };
+  main.querySelectorAll("[data-copy]").forEach(b => b.onclick = async () => { await window.pywebview.api.copy(r.checks[b.dataset.copy].for_ai); toast("Copied. Paste it to your AI"); });
+  main.querySelectorAll(".ck-strip").forEach(s => { const h = s.querySelector(".here"); if (h) s.scrollLeft = h.offsetLeft - s.offsetLeft - 40; });
+  const load = async el => { if (!el.dataset.pic || el.dataset.done) return; el.dataset.done = 1;
+    const p = await api(`check/picture?id=${encodeURIComponent(id)}&name=${el.dataset.pic}`);
+    if (p.jpg) { el.innerHTML = frame(p.jpg, el.dataset.pt ? el.dataset.pt.split(",").map(Number) : null); el.onclick = () => bigPicture(el.innerHTML, el.nextElementSibling.innerHTML); } };
+  const io = new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting) { io.unobserve(e.target); load(e.target).catch(() => {}); } }), { root: main, rootMargin: "300px" });
+  main.querySelectorAll(".ck-frame").forEach(el => io.observe(el));
+}
+function bigPicture(html, caption) {
+  const d = document.createElement("dialog"); d.className = "ck-zoom"; d.innerHTML = `<div class="ck-frame big">${html}</div><p>${caption}</p>`;
+  d.onclick = () => d.close(); d.onclose = () => d.remove(); document.body.appendChild(d); d.showModal();
+}
+
+/* save points: the project from before the AI touched it */
+async function savePoints(box) {
+  const D = await api("save?folder=" + encodeURIComponent(CK.folder)); if (!box.isConnected) return;
+  CK.folder = D.folder || "";
+  const others = D.projects.filter(p => p.exists && p.folder !== D.folder);
+  box.innerHTML = `<header><h2>Save points</h2><p class="mute wide-line">A copy of your project from before the AI changes it. If it breaks or deletes something, go back.</p></header>
+    ${D.folder ? `<div class="ck-proj"><div><strong>${esc(baseName(D.folder))}</strong><small class="faint">${esc(D.folder)}</small></div>
+      <div class="row"><button class="primary small" id="spnow">Save now</button>${others.length ? `<select id="spother" aria-label="Another project"><option value="">Other projects</option>${others.map(p => `<option value="${esc(p.folder)}">${esc(p.name)}</option>`).join("")}</select>` : ""}<button class="ghost small" id="sppick">Choose a folder…</button></div></div>
+    ${D.error ? `<p class="status bad">${esc(D.error)}</p>` : `<div class="rows"><div class="r"><div><span>Save by itself</span><small>Every ${S.savepoint_minutes || 5} minutes, when something changed. These are kept for a week.</small></div>${switchEl(D.auto, "var(--agent)", 'id="spauto" aria-label="Save by itself"')}</div>
+      ${D.points.slice(0, 12).map(p => `<div class="r"><div><span>${esc(p.label || (p.auto ? "Saved by itself" : "Saved"))}</span><small>${when(p.ts)}, ${p.count} file${p.count === 1 ? "" : "s"}${p.big.length ? `, without ${p.big.length} very big one${p.big.length > 1 ? "s" : ""}` : ""}</small></div><button class="ghost small" data-back="${esc(p.id)}" data-when="${when(p.ts).replace(/^[TY]/, c => c.toLowerCase())}">Go back to this</button></div>`).join("") || `<p class="empty">No save point yet. Make one before you give your AI the next task.</p>`}</div>`}`
+    : `<div class="row"><button class="ghost" id="sppick">Choose your project's folder…</button></div>`}`;
+  const again = () => savePoints(box);
+  const pick = $("#sppick", box); pick.onclick = async () => { const f = await window.pywebview.api.pick("folder"); if (!f) return; const r = await api("save/create", { folder: f, label: "First save point" }); if (r.error) return toastLong(r.error); CK.folder = r.point.folder; toast("Saved"); again(); };
+  const other = $("#spother", box); if (other) other.onchange = () => { if (other.value) { CK.folder = other.value; again(); } };
+  const now = $("#spnow", box); if (now) now.onclick = async () => { now.disabled = true; const r = await api("save/create", { folder: D.folder, label: "" }); if (r.error) toastLong(r.error); else toast(`Saved ${r.point.count} files`); again(); };
+  const auto = $("#spauto", box); if (auto) auto.onchange = async () => { const r = await api("save/auto", { folder: D.folder, on: auto.checked }); if (r.error) toastLong(r.error); };
+  box.querySelectorAll("[data-back]").forEach(b => b.onclick = async () => {
+    const c = await api("save/compare", { folder: D.folder, id: b.dataset.back }); if (c.error) return toastLong(c.error);
+    const n = c.changed.length + c.deleted.length + c.new.length; if (!n) return toast("Nothing changed since then");
+    const names = (l, t) => l.length ? `${t}: ${l.slice(0, 5).join(", ")}${l.length > 5 ? ` and ${l.length - 5} more` : ""}\n` : "";
+    if (!await confirmBox(`Go back to ${b.dataset.when}?`, names(c.changed, "Changed back") + names(c.deleted, "Comes back") + names(c.new, "Goes away") + "\nHow it is now is saved first, so you can undo this.", "Go back")) return;
+    const r = await api("save/restore", { folder: D.folder, id: b.dataset.back, confirm: true });
+    if (r.error) return toastLong(r.error);
+    toastLong(r.failed.length ? `Went back, but ${r.failed.length} file${r.failed.length > 1 ? "s" : ""} couldn't be changed: ${r.failed.slice(0, 2).map(f => f.file).join(", ")}` : `Your project is as it was ${b.dataset.when}`); again();
+  });
+}
+function toastLong(m) { toast(m); const t = $("#toast"); clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove("show"), 6000); }
 
 /* ------------------------------------------------------------------ settings */
 async function settings(main) {

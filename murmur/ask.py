@@ -270,12 +270,22 @@ def link_user_model(name, private_dir):
     return True
 
 
+SAVE_POINT = re.compile(r"(?i)^(?:please\s+)?(?:(?:make|create|set|add|take)\s+(?:me\s+)?(?:a\s+|new\s+)*)?save\s?point(?:\s+(?:called|named)\s+(.+)|\s+(before\s+.+))?[\s.!]*$"
+                        r"|^(?:сделай|создай|поставь)\s+(?:точку\s+сохранения|сохранение)(?:\s+(перед\s+.+))?[\s.!]*$")
+GO_BACK = re.compile(r"(?i)^(?:go|take me|bring me|roll)\s+back\s+to\s+(?:the\s+|my\s+)?(?:last\s+)?save\s?point[\s.!]*$"
+                     r"|^undo\s+(?:what|everything|all)\s+(?:that\s+)?(?:the|my)\s+ai\s+(?:did|changed|broke|made)[\s.!]*$"
+                     r"|^(?:верни|вернись\s+к)\s+(?:последн\w+\s+)?(?:точк\w+\s+сохранения|сохранени\w+)[\s.!]*$|^отмени\s+вс[её],?\s+что\s+сделал\s+(?:ии|искусственный интеллект)[\s.!]*$")
+CHECK_APP = re.compile(r"(?i)^(?:please\s+)?(?:check|test)\s+(?:my|the)\s+(?:app|website|site|page)[\s.!]*$|^проверь\s+(?:мо[её]\s+)?(?:приложение|сайт)[\s.!]*$")
+
+
 class Asker:
     def __init__(self, cfg, llm, memory, reminders=None):
         from .skills import Skills
         self.cfg, self.llm, self.memory = cfg, llm, memory
         self.reminders = reminders
         self.skills = Skills(reminders)
+        self.savepoints = None        # set by the app: save points of your projects
+        self.open_page = None         # set by the app: shows a page of the app window
 
     @staticmethod
     def wake(text):
@@ -302,7 +312,7 @@ class Asker:
         or answer a question. `whole_window()` returns the text of the whole window (for replies).
         Returns text for the card, or {"text", "action"} / {"text", "flash"}."""
         ru = bool(re.search(r"[а-яё]", question, re.I))
-        for step in (self._timeline, self._skill, self._reminder, self._media, self._find_files):
+        for step in (self._project, self._timeline, self._skill, self._reminder, self._media, self._find_files):
             done = step(question, ru)
             if done:
                 return done
@@ -398,6 +408,45 @@ class Asker:
             done = self.skills.run(skill)
             return {"text": skill["name"] + ": " + ", ".join(S.describe(s, ru) for s in done), "flash": True}
         return None
+
+    def _project(self, q, ru):
+        """Save points and checking your app, by voice. Going back always asks first."""
+        if not self.cfg.get("check_enabled") or self.savepoints is None:
+            return None
+        if CHECK_APP.match(q) and self.open_page:
+            self.open_page("check")
+            return {"text": "Открываю проверку" if ru else "Opening Check", "flash": True}
+        save = SAVE_POINT.match(q)
+        if not save and not GO_BACK.match(q):
+            return None
+        from .savepoints import Refused
+        p = next((p for p in self.savepoints.projects() if p["exists"]), None)
+        if not p:
+            if self.open_page:
+                self.open_page("check")
+            return "Сначала выберите папку проекта на странице Check." if ru else "Choose your project's folder on the Check page first."
+        try:
+            if save:
+                label = next((g for g in save.groups() if g), "").strip(" .!")
+                new = self.savepoints.create(p["folder"], label[:1].upper() + label[1:])
+                return {"text": f"Сохранено: {p['name']}, файлов: {new['count']}" if ru else f"Saved {p['name']}, {new['count']} files", "flash": True}
+            points = self.savepoints.list(p["folder"])
+            last, diff = next(((x, d) for x in points for d in [self.savepoints.compare(p["folder"], x["id"])] if any(d.values())), (None, None))
+            if not last:
+                return "С последнего сохранения ничего не изменилось." if ru else "Nothing has changed since the last save point."
+        except Refused as e:
+            return str(e)
+
+        def go(folder=p["folder"], pid=last["id"]):
+            r = self.savepoints.restore(folder, pid)
+            if r["failed"]:
+                return (f"Не удалось вернуть файлов: {len(r['failed'])}" if ru else f"Went back, but {len(r['failed'])} files couldn't be changed.")
+            return "Готово. Как было до этого, тоже сохранено." if ru else "Done. How it was before going back is saved too."
+        when = datetime.datetime.fromtimestamp(last["ts"]).strftime("%d %b %H:%M")
+        n = {k: len(v) for k, v in diff.items()}
+        return {"text": (f"Вернуть {p['name']} к {when}?\nИзменится обратно: {n['changed']}, вернётся: {n['deleted']}, исчезнет новых: {n['new']}" if ru else
+                         f"Take {p['name']} back to {when}?\n{n['changed']} changed back, {n['deleted']} deleted come back, {n['new']} new go away"),
+                "action": ("Вернуть" if ru else "Go back", go)}
 
     def _timeline(self, q, ru):
         """'show my timeline', 'what was I doing at 3 pm', 'что я делал вчера в 9' -> open the Timeline there."""

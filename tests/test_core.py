@@ -1450,6 +1450,259 @@ class CompileAhead(TempDir):
             winapi.user32, winapi.foreground, winapi.is_fullscreen = old
 
 
+class SavePointsTest(TempDir):
+    """Going back must never lose a file, and never touch anything outside the project."""
+    def setUp(self):
+        super().setUp()
+        from murmur import savepoints as sp
+        self.sp = sp
+        self.s = sp.SavePoints(os.path.join(self.tmp, "store"))
+        self.p = os.path.join(self.tmp, "shop")
+        for name, text in {"index.html": "<h1>Shop</h1>", "js/app.js": "let a = 1", "css/look.css": "h1 {}", "node_modules/x/i.js": "lib"}.items():
+            self.write(name, text)
+
+    def write(self, name, text, base=None):
+        path = os.path.join(base or self.p, name)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(text)
+        return path
+
+    def files(self, base=None):
+        out = {}
+        for d, _, names in os.walk(base or self.p):
+            for n in names:
+                with open(os.path.join(d, n), encoding="utf-8") as f:
+                    out[os.path.relpath(os.path.join(d, n), base or self.p).replace("\\", "/")] = f.read()
+        return out
+
+    def test_go_back_and_forward_again(self):
+        before = self.files()
+        a = self.s.create(self.p, "good")
+        self.write("js/app.js", "broken by the AI")
+        os.remove(os.path.join(self.p, "css", "look.css"))
+        self.write("js/extra.js", "new file")
+        after = self.files()
+        self.assertEqual(self.s.compare(self.p, a["id"]), {"changed": ["js/app.js"], "deleted": ["css/look.css"], "new": ["js/extra.js"]})
+        r = self.s.restore(self.p, a["id"])
+        self.assertEqual((self.files(), r["failed"]), (before, []))
+        self.s.restore(self.p, r["undo"])                       # the undo can be undone
+        self.assertEqual(self.files(), after)
+
+    def test_everything_deleted_comes_back(self):
+        before = self.files()
+        a = self.s.create(self.p)
+        for name in ("index.html", "js", "css"):
+            path = os.path.join(self.p, name)
+            shutil.rmtree(path) if os.path.isdir(path) else os.remove(path)
+        self.s.restore(self.p, a["id"])
+        self.assertEqual(self.files(), before)
+
+    def test_links_are_never_followed(self):
+        import subprocess
+        outside = os.path.join(self.tmp, "outside")
+        self.write("precious.txt", "do not touch", outside)
+        link = os.path.join(self.p, "linked")
+        subprocess.run(["cmd", "/c", "mklink", "/J", link, outside], capture_output=True, check=True)
+        a = self.s.create(self.p)
+        self.assertEqual(a["count"], 3)                         # neither node_modules nor the link's files
+        self.write("later.txt", "added after", outside)
+        self.s.restore(self.p, a["id"])
+        self.assertEqual(self.files(outside), {"precious.txt": "do not touch", "later.txt": "added after"})
+        # a project folder that turned into a link: its files must not be written through it
+        shutil.rmtree(os.path.join(self.p, "js"))
+        subprocess.run(["cmd", "/c", "mklink", "/J", os.path.join(self.p, "js"), outside], capture_output=True, check=True)
+        r = self.s.restore(self.p, a["id"])
+        self.assertEqual([f["file"] for f in r["failed"]], ["js/app.js"])
+        self.assertNotIn("app.js", os.listdir(outside))
+        os.rmdir(os.path.join(self.p, "js"))
+        os.rmdir(link)
+
+    def test_unsaved_files_are_left_alone(self):
+        a = self.s.create(self.p)
+        old, self.sp.MAX_FILE = self.sp.MAX_FILE, 100
+        try:
+            self.write("movie.txt", "x" * 200)                  # too big to save: going back must not delete it
+            r = self.s.restore(self.p, a["id"])
+        finally:
+            self.sp.MAX_FILE = old
+        self.assertTrue(os.path.exists(os.path.join(self.p, "movie.txt")))
+        self.assertEqual(r["removed"], [])
+
+    def test_damaged_store_changes_nothing(self):
+        a = self.s.create(self.p)
+        self.write("index.html", "changed")
+        shutil.rmtree(os.path.join(self.s._dir(os.path.realpath(self.p)), "files"))
+        with self.assertRaises(self.sp.Refused):
+            self.s.restore(self.p, a["id"])
+        self.assertEqual(self.files()["index.html"], "changed")
+
+    def test_automatic_points_and_cleaning_up(self):
+        self.assertIsNotNone(self.s.create(self.p, auto=True))
+        self.assertIsNone(self.s.create(self.p, auto=True))     # nothing changed
+        self.write("index.html", "v2")
+        self.assertIsNotNone(self.s.create(self.p, auto=True))
+        mine = self.s.create(self.p, "mine")
+        d = self.s._dir(os.path.realpath(self.p))
+        for n in self.s._points(d)[:2]:                         # make the automatic ones old
+            path = os.path.join(d, "points", n)
+            with open(path, encoding="utf-8") as f:
+                p = json.load(f)
+            p["ts"] -= 30 * 86400
+            with open(path, "w", encoding="utf-8") as f:
+                json.dump(p, f)
+        self.assertEqual(self.s.prune(), 2)
+        self.assertEqual([p["id"] for p in self.s.list(self.p)], [mine["id"]])
+        self.write("index.html", "v3")
+        self.s.restore(self.p, mine["id"])                      # its copies survived the cleaning
+        self.assertEqual(self.files()["index.html"], "v2")
+
+    def test_by_voice(self):
+        from murmur.ask import Asker
+        a = Asker(offline_config(check_enabled=True), None, None)
+        a.savepoints, pages = self.s, []
+        a.open_page = pages.append
+        self.assertIn("Choose your project", a.handle("make a save point"))
+        self.s.create(self.p, "first")
+        self.assertEqual(a.handle("Make a save point before the new menu.")["text"], "Saved shop, 3 files")
+        self.assertEqual(self.s.list(self.p)[0]["label"], "Before the new menu")
+        self.assertIn("Nothing has changed", a.handle("go back to the last save point"))
+        self.write("index.html", "broken")
+        card = a.handle("undo what the AI did")
+        self.assertIn("1 changed back", card["text"])
+        self.assertEqual(self.files()["index.html"], "broken")                 # only asks; nothing happens by itself
+        self.assertIn("Done", card["action"][1]())
+        self.assertEqual(self.files()["index.html"], "<h1>Shop</h1>")
+        self.assertIn("Сохранено", a.handle("сделай точку сохранения")["text"])
+        self.assertTrue(a.handle("check my app")["flash"])
+        self.assertEqual(pages, ["check", "check"])
+        a.cfg.update(check_enabled=False)
+        self.assertIsNone(a._project("make a save point", False))
+
+    def test_only_project_folders(self):
+        for bad in ("C:\\", os.path.expanduser("~"), os.path.expandvars(r"%SystemRoot%\System32"), os.path.join(self.tmp, "nope"), ""):
+            with self.assertRaises(self.sp.Refused):
+                self.s.create(bad)
+        with self.assertRaises(self.sp.Refused):
+            self.s.restore(self.p, "../../evil")
+
+
+class Check(TempDir):
+    """The checker with a real hidden browser and a scripted stand-in for the model."""
+    PAGE = """<!doctype html><title>Lamp</title><body><h1>Lamp</h1><button onclick="n++;l.textContent='Switched '+n">Switch</button>
+        <button onclick="nope()">Dim</button> <a href="https://example.com/">Shop</a> <input placeholder="Name"><p id="l">Switched 0</p>
+        <p style="color:#fff">secret</p><ul><li>Red <button>Pick</button></li><li>Blue <button>Pick</button></li></ul><script>let n=0</script></body>"""
+
+    def setUp(self):
+        super().setUp()
+        from murmur import browser, checks, witness
+        if not any(os.path.exists(p) for p in browser.EDGE):
+            self.skipTest("Microsoft Edge isn't installed")
+        self.checks, self.w = checks, witness
+        self.page = os.path.join(self.tmp, "lamp.html")
+        with open(self.page, "w", encoding="utf-8") as f:
+            f.write(self.PAGE)
+
+    class Brain:
+        """Answers from a list, like a model would."""
+        def __init__(self, plan, actions, different=(), wrong=""):
+            self.plan, self.actions, self.different, self.wrong, self.asked = plan, list(actions), set(different), wrong, 0
+
+        def fill(self, messages, fmt, tokens=0):
+            if "checks" in fmt["properties"]:
+                return {"checks": self.plan}
+            if "action" in fmt["properties"]:
+                a, t, x = self.actions.pop(0) if self.actions else ("done", 0, "")
+                return {"why": "", "action": a, "target": t, "text": x}
+            self.asked += 1
+            return {"reasoning": "", "answer": "different" if self.asked in self.different else "same"}
+
+        def say(self, system, user, tokens=0):
+            return "something"
+
+        def think(self, system, user, tokens=0):
+            return "WRONG: " + self.wrong if self.wrong else "FINE: normal"
+
+    def run_check(self, brain, request="A lamp with a switch that counts, please"):
+        c = self.checks.Checks(offline_config(), os.path.join(self.tmp, "checks"))
+        c._brain = lambda: (brain, None, "stand-in")
+        c.start(self.page, request)
+        c._thread.join(60)
+        self.assertFalse(c._thread.is_alive())
+        return c, c.report(c.status()["now"]["id"])
+
+    def test_browser_sees_and_acts_like_a_person(self):
+        from murmur.browser import Browser, on_this_pc
+        self.assertEqual([on_this_pc(u) for u in ("http://localhost:3000", "http://127.0.0.1.evil.com", "https://example.com", "file://server/x.html")], [True, False, False, False])
+        with Browser() as b:
+            p = b.page(self.checks.target_url(self.page))
+            lines = p.look()[0]
+            self.assertTrue(any("INVISIBLE" in x for x in lines))
+            self.assertIn("in the line 'Blue'", self.w.describe({"action": "click", "target": 6, "text": ""}, lines))
+            self.assertEqual((p.act("click", 1), p.act("type", 4, "Bo ")), ("", ""))
+            text = " ".join(p.look()[0])
+            self.assertIn("Switched 1", text)
+            self.assertIn('containing "Bo "', text)              # the space at the end counts
+            p.act("click", 3)                                      # a link to a real website
+            self.assertIn("I stayed in the app", p.take_notes()[0])
+            self.assertEqual(p.look()[2], "Lamp")
+            p.act("click", 2)
+            self.assertTrue(p.take_notes()[0].startswith("the page's code crashed"))
+            self.assertTrue(p.picture().startswith(b"\xff\xd8"))
+            with self.assertRaises(ValueError):
+                b.page("https://example.com")
+
+    def test_a_problem_with_pictures_and_a_text_for_the_ai(self):
+        with open(self.page, "w", encoding="utf-8") as f:
+            f.write(self.PAGE.replace("color:#fff", "color:#000").replace("n++;", ""))      # the counter is stuck
+        plan = [{"quote": "a switch that counts", "steps": [{"do": "click Switch", "then": "1"}]},
+                {"quote": "it makes coffee", "steps": [{"do": "x", "then": "y"}]}]            # nobody asked for that
+        c, r = self.run_check(self.Brain(plan, [("click", 1, "")], different=[1], wrong="Switched 1"))
+        self.assertEqual((r["verdict"], len(r["checks"]), r["error"]), ("problem", 1, ""))
+        one = r["checks"][0]
+        self.assertEqual((one["step"], one["should"], one["sure"]), (0, "Switched 1", False))
+        self.assertIn("nothing on the page changed", one["saw"])
+        self.assertIn('1. Clicked button "Switch"', one["for_ai"])
+        self.assertTrue(c.picture(r["id"], one["record"]["steps"][0]["picture"]).startswith(b"\xff\xd8"))
+        self.assertEqual([x["problems"] for x in c.list()], [1])
+        c.delete(r["id"])
+        self.assertEqual(c.list(), [])
+
+    def test_a_fine_step_is_not_reported(self):
+        with open(self.page, "w", encoding="utf-8") as f:
+            f.write(self.PAGE.replace("color:#fff", "color:#000"))
+        plan = [{"quote": "a switch", "steps": [{"do": "click", "then": "1"}]}]
+        _, r = self.run_check(self.Brain(plan, [("click", 1, "")], different=[1]))       # suspicious, but fine on a second look
+        self.assertEqual((r["verdict"], r["checks"][0]["state"]), ("fine", "fine"))
+
+    def test_facts_need_no_model(self):
+        plan = [{"quote": "a lamp", "steps": [{"do": "look", "then": "ok"}]}]
+        _, r = self.run_check(self.Brain(plan, []))
+        self.assertEqual((r["verdict"], r["checks"][0]["sure"]), ("problem", True))
+        self.assertIn("nobody can see", r["checks"][0]["saw"])
+        with open(self.page, "w", encoding="utf-8") as f:
+            f.write(self.PAGE.replace("color:#fff", "color:#000"))
+        _, r = self.run_check(self.Brain(plan, [("click", 2, "")]))
+        self.assertIn("crashed", r["checks"][0]["saw"])
+
+    def test_stop_and_refusals(self):
+        c = self.checks.Checks(offline_config(), os.path.join(self.tmp, "checks"))
+        for target, request in (("https://example.com", "a shop with a cart"), ("", "a shop with a cart"), (self.page, "hi"),
+                                (os.path.join(self.tmp, "no.html"), "a shop with a cart"), ("localhost:9", "a shop with a cart")):
+            with self.assertRaises(self.checks.Refused):
+                c.start(target, request)
+        brain = self.Brain([{"quote": "a lamp", "steps": [{"do": "wait", "then": "ok"}]}], [("wait", 0, "")] * 5)
+        c._brain = lambda: (brain, None, "stand-in")
+        c.start(self.page, "a lamp with a switch")
+        with self.assertRaises(self.checks.Refused):
+            c.start(self.page, "a lamp with a switch")             # one at a time
+        c.stop(wait=30)
+        self.assertFalse(c.status()["running"])
+        for bad in ("../x", "20260101-000000/../..", ""):
+            with self.assertRaises(self.checks.Refused):
+                c.report(bad)
+
+
 class EditorLive(unittest.TestCase):
     """Uses the real editor when Murmur's private server is up; skipped otherwise."""
 

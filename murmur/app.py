@@ -79,6 +79,12 @@ class Controller:
         self.asker = Asker(cfg, self.llm, self.memory, self.reminders)
         from .voice import Voice
         self.voice = Voice(cfg)                # voice replies (off unless you turn them on)
+        from .checks import Checks
+        from .savepoints import SavePoints
+        self.savepoints = SavePoints()
+        self.checks = Checks(cfg)             # "is it really done?": uses an app your AI made, in a hidden browser
+        self.checks.on_done = self._check_done
+        self.asker.savepoints, self.asker.open_page = self.savepoints, self.open_app
         self.mouse = MouseButtons(self.hotkeys.mouse_events)
         self.jobs = queue.Queue()
         self.model_ready = threading.Event()
@@ -375,6 +381,7 @@ class Controller:
                 self._model_upkeep()
             except Exception:
                 log.exception("model upkeep")
+            self._auto_savepoints()
             if time.time() - last_prune > 3600:
                 last_prune = time.time()
                 try:
@@ -391,6 +398,11 @@ class Controller:
                         log.info("History: Windows encryption isn't available here (Windows Home?)")
                 except Exception:
                     log.exception("history prune")
+                try:
+                    self.checks.prune()
+                    self.savepoints.prune()
+                except Exception:
+                    log.exception("checks prune")
             try:
                 mins = float(self.cfg.get("whisper_idle_unload_min", 30) or 0)
                 if mins > 0 and self.stt.loaded and self.stt.device == "cuda" and not self.recorder.active \
@@ -398,6 +410,25 @@ class Controller:
                     self.stt.unload()
             except Exception:
                 log.exception("janitor")
+
+    def _check_done(self, report):
+        if report["error"] == "stopped":
+            return
+        n = sum(c["state"] == "problem" for c in report["checks"])
+        self.ui(self.overlay.flash, report["error"][:80] if report["error"] and not n else f"Check done: {n} problem{'s' if n != 1 else ''} found" if n else
+                "Check done: no problem found" if report["verdict"] == "fine" else "Check done: I couldn't tell", 5)
+
+    def _auto_savepoints(self):
+        """Projects you chose get a save point by themselves when something changed."""
+        if time.time() - getattr(self, "_saved_at", 0) < 60 * float(self.cfg.get("savepoint_minutes", 5) or 5):
+            return
+        self._saved_at = time.time()
+        for folder in self.cfg.get("savepoint_folders") or []:
+            try:
+                if os.path.isdir(folder):
+                    self.savepoints.create(folder, auto=True)
+            except Exception as e:
+                log.warning("automatic save point: %s", e)
 
     def _model_upkeep(self):
         """While Murmur is idle: bring its model server back if it died, and compile the models' code."""
@@ -749,6 +780,7 @@ class Controller:
                     ocr._shared.stop()
             except Exception:
                 pass
+            self.checks.stop(wait=5)
             self.llm.stop_server()
             self.mouse.stop()
             self.recorder.shutdown()

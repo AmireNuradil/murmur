@@ -108,6 +108,9 @@ DEFAULTS = {
     "popup_when_no_textbox": True,     # nowhere to type (desktop, a list had focus): show a Copy / Insert card
     "ask_mode": True,                  # start a dictation with "Murmur, ..." to ask instead of type
     "ask_model": "qwen3.5:9b-q4_K_M",  # your own Ollama model, hard-linked into Murmur's private server
+    "check_enabled": False,            # Check: Murmur uses an app your AI made and shows what really happened
+    "savepoint_folders": [],           # projects that get a save point by themselves when something changed
+    "savepoint_minutes": 5,
     "ask_keep_alive": "30s",           # unload it this soon after answering
     "keep_audio": True,                # keep recordings for History > review (local only)
     "audio_keep_days": 7,              # ...for this many days
