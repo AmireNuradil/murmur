@@ -1728,6 +1728,8 @@ class Check(TempDir):
         self.assertEqual(w.saw(rec, 0), "“Name: (empty) Time: 10:00 [Book]” became “Name: Bob Time: 10:00 [Book]”")
         self.assertEqual(w.saw(rec, 1), "“Total 0” became “Total 1”")                # that the form emptied itself isn't news
         self.assertEqual([w.only_preparing(rec, i) for i in (0, 1)], [True, False])
+        into = {"start": [form % ""], "look": "", "notes": [], "steps": [{"did": 'clicked text box "Name"', "problem": "", "notes": [], "page": [form % ""], "look": ""}]}
+        self.assertTrue(w.only_preparing(into, 0))
         self.assertFalse(w.only_preparing(dict(rec, steps=rec["steps"][:1]), 0))      # nothing pressed after it: judge it
 
     def test_the_record_says_what_became_what(self):

@@ -353,6 +353,8 @@ def only_preparing(rec, i):
     same = re.match(r'cleared .* \(it said "(.*)"\) and typed "(.*)"$', s["did"])
     if same and same.group(1) == same.group(2):
         return True
+    if re.match(r'clicked (?:text area|[a-z]+ box|list) "', s["did"]) and result(rec, i).strip() == "nothing on the page changed":
+        return True                                  # clicking into a field shows nothing, and shouldn't
     if i + 1 >= len(rec["steps"]) or s["notes"] or not re.match(r"typed|cleared|chose", s["did"]):
         return False
     return len(changes(before(rec, i)["page"], s["page"], before(rec, i)["look"], s["look"]).split("\n")) <= 1
