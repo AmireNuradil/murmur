@@ -1718,6 +1718,12 @@ class Check(TempDir):
         self.assertEqual(ch(["Size", "Small Medium"], ["Flavour", "Lemon Vanilla"])[-1][:16], "this line is gon")
         self.assertEqual(ch(["same"], ["same"]), ["nothing on the page changed"])
 
+    def test_says_what_should_have_changed_and_did_not(self):
+        rec = {"start": ["Mug $8", '[1] button "Remove"', "Lamp $25", "Total: $33"], "look": "", "notes": [], "steps": [
+            {"did": "clicked", "problem": "", "notes": [], "look": "", "page": ["Lamp $25", "Total: $33"]}]}
+        self.assertEqual(self.w.saw(rec, 0, "The total should go down to $25."), "“Mug $8” disappeared; “Total: $33” stayed the same")
+        self.assertEqual(self.w.saw(rec, 0), "“Mug $8” disappeared")
+
     def test_wishes_that_are_already_true(self):
         rec = {"start": ['[1] button "Do you deliver?"', "Yes, every day.", '[2] button "Cards?"'], "look": "", "notes": [], "steps": [
             {"did": "clicked", "problem": "", "notes": [], "look": "", "page": ['[1] button "Do you deliver?"', '[2] button "Cards?"', "We take cards."]}]}

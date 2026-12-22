@@ -437,15 +437,16 @@ def look_into(brain, request, check, rec):
             continue
         should, times = judge(brain, request, rec, i)
         if times >= MAYBE:
-            found = {"state": "problem" if times >= SURE else "look", "sure": False, "step": i, "saw": saw(rec, i), "should": should}
+            found = {"state": "problem" if times >= SURE else "look", "sure": False, "step": i, "saw": saw(rec, i, should), "should": should}
             if times >= SURE:
                 return found
             maybe = maybe or found
     return maybe or {"state": "fine", "step": None, "saw": "", "should": ""}
 
 
-def saw(rec, i):
-    """The result of a step for a person: short, in plain words."""
+def saw(rec, i, should=""):
+    """The result of a step for a person: short, in plain words. With what should have happened: also the line that
+    was meant to change and didn't."""
     out = []
     for x in result(rec, i).split("\n"):
         x = x.strip()
@@ -464,6 +465,13 @@ def saw(rec, i):
         elif x:
             out.append((x[0].upper() + x[1:], False))
     say = [t for t, field in out if not field] or [t for t, _ in out]       # what was typed isn't news
+    say = [t for t in say if not re.fullmatch(r"“(?:\[[^\]]*\] ?)+” (?:appeared|disappeared)", t)] or say     # nor a lone button
+    if should and i >= 0:
+        old, new = plain(before(rec, i)["page"]), plain(rec["steps"][i]["page"])
+        about = {w for w in re.findall(r"[^\W\d_]{4,}", should.lower())}
+        same = [x for x in new if x in old and re.search(r"\d", x) and '"' not in x and about & set(re.findall(r"[^\W\d_]{4,}", x.lower()))]
+        if len(same) == 1:
+            say = say[:2] + [f"“{short(same[0])}” stayed the same"] if say != ["Nothing on the page changed"] else [f"“{short(same[0])}” stayed the same"]
     return "; ".join(say[:3]) or "Nothing on the page changed"
 
 
