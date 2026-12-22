@@ -1749,6 +1749,13 @@ class Check(TempDir):
         self.assertEqual(self.w.saw(rec, 0, "The total should go down to $25."), "“Mug $8” disappeared; “Total: $33” stayed the same")
         self.assertEqual(self.w.saw(rec, 0), "“Mug $8” disappeared")
 
+    def test_reopening_only_counts_if_it_was_asked_for(self):
+        again = {"did": "closed the page and opened it again"}
+        for request, skip in (("A playlist with up and down buttons.", True), ("A to-do list. It has to remember everything when I close the page.", False),
+                              ("A profile where I press save and see it again next time.", False), ("Список дел, который всё запоминает", False)):
+            self.assertEqual(self.w.not_asked(request, again), skip, request)
+        self.assertFalse(self.w.not_asked("A playlist.", {"did": 'clicked button "Up"'}))
+
     def test_wishes_that_are_already_true(self):
         rec = {"start": ['[1] button "Do you deliver?"', "Yes, every day.", '[2] button "Cards?"'], "look": "", "notes": [], "steps": [
             {"did": "clicked", "problem": "", "notes": [], "look": "", "page": ['[1] button "Do you deliver?"', '[2] button "Cards?"', "We take cards."]}]}

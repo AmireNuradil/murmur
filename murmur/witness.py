@@ -58,6 +58,8 @@ Numbers can change after every action: always use those of the newest page. Foll
 KEEP_USING = """The script is done. Now keep using the app, the way a person would after this: do this once more, on the page as it is now: %s
 Then choose done."""
 
+HABITS = """forms empty themselves, a button's words change with its state, a result changes only when its button is pressed, pressing the same button again closes what it opened, choosing something leads on to the next step or page, which then shows only the new choices and no longer the old ones, after the last one the first comes again, and the first can't go further up or the last further down."""
+
 JUDGE = """A person who can't read code asked an AI for a small app. Someone tried it. You get one step of that. Compare what the app did in this step with what a correct app does.
 Answer in this order:
 now: copy the part of THE PAGE BEFORE THE STEP that this step is about (the number, the text, what is open or listed). The page is the truth; the story of earlier steps is only background.
@@ -70,12 +72,13 @@ difference: compare should and shows:
   no effect        what was asked for didn't happen
   rule broken      the app allowed what the person said it must not allow
   forgotten        something is missing that had to stay, though nothing in this step removes it
-Normal habits of apps are "nothing": forms empty themselves, a button's words change with its state, a result changes only when its button is pressed, pressing the same button again closes what it opened, choosing something leads on to the next step or page, after the last one the first comes again, and the first can't go further up or the last further down. So is everything the request doesn't mention.
+Normal habits of apps are "nothing": """ + HABITS + """ So is everything the request doesn't mention.
 instead: if there is a fault, what the page should show instead, for the person, in a few plain words without field names; else empty."""
 
 CONFIRM = """You know how correct small apps behave. A person asked for an app and took one step in it. Two descriptions, A and B, say how things are after that step. Decide which one a correct app does.
 now: copy the part of THE PAGE BEFORE THE STEP that this step is about. The page is the truth; the story of earlier steps is only background.
 think: starting from exactly that, what this button or field does by its name; do the arithmetic with what the page showed and what was typed; which of the person's own words matter here. Two or three short sentences.
+Correct apps have habits: """ + HABITS + """ An app that does this is right.
 answer: A or B, whichever a correct app does. "same" if they say the same thing, don't contradict each other, or differ only in wording, looks or something the person never asked for."""
 
 ALREADY = """You get a page before and after a step, and a statement about how the page should be after the step. Read carefully: is the statement already true for the page after the step?
@@ -430,6 +433,15 @@ def judge(brain, request, rec, i):
     return (hits[0] if hits else ""), len(hits)
 
 
+REMEMBER = re.compile(r"(?i)\b(remember\w*|sav(?:e|es|ed|ing)|stor(?:e|es|ed|ing)|keeps?|kept|persist\w*|again later|next time|come\w* back|"
+                      r"still (?:be )?there|clos(?:e|es|ing)|re-?open\w*|reload\w*|refresh\w*)\b|when I open|запом\w*|помни\w*|сохран\w*|снова откро\w*")
+
+
+def not_asked(request, step):
+    """Opening the page again is only a test if the person wanted something to be kept."""
+    return step["did"].startswith("closed the page") and not REMEMBER.search(request)
+
+
 def look_into(brain, request, check, rec, known=None):
     """What to say about one check: {"state": problem / look / fine / unsure, "step", "saw", "should"}."""
     for i, wrong, should in facts(rec):
@@ -438,7 +450,7 @@ def look_into(brain, request, check, rec, known=None):
         return {"state": "unsure", "step": None, "saw": "I couldn't find a way to try this.", "should": ""}
     maybe = None
     for i, s in enumerate(rec["steps"]):
-        if s["problem"] or only_preparing(rec, i):
+        if s["problem"] or only_preparing(rec, i) or not_asked(request, s):
             continue
         # two tests often begin with the very same steps on the very same pages: one judgment is enough
         key = (tuple(x["did"] for x in rec["steps"][:i + 1]), tuple(tuple(x["page"]) for x in rec["steps"][:i + 1]))
