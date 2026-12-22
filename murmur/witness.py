@@ -425,7 +425,7 @@ def judge(brain, request, rec, i):
     return (hits[0] if hits else ""), len(hits)
 
 
-def look_into(brain, request, check, rec):
+def look_into(brain, request, check, rec, known=None):
     """What to say about one check: {"state": problem / look / fine / unsure, "step", "saw", "should"}."""
     for i, wrong, should in facts(rec):
         return {"state": "problem", "sure": True, "step": i, "saw": wrong, "should": should}
@@ -435,7 +435,12 @@ def look_into(brain, request, check, rec):
     for i, s in enumerate(rec["steps"]):
         if s["problem"] or only_preparing(rec, i):
             continue
-        should, times = judge(brain, request, rec, i)
+        # two tests often begin with the very same steps on the very same pages: one judgment is enough
+        key = (tuple(x["did"] for x in rec["steps"][:i + 1]), tuple(tuple(x["page"]) for x in rec["steps"][:i + 1]))
+        known = {} if known is None else known
+        if key not in known:
+            known[key] = judge(brain, request, rec, i)
+        should, times = known[key]
         if times >= MAYBE:
             found = {"state": "problem" if times >= SURE else "look", "sure": False, "step": i, "saw": saw(rec, i, should), "should": should}
             if times >= SURE:
@@ -499,6 +504,7 @@ def witness(brain, open_page, request, tell=lambda **k: None):
     tell(stage="plan")
     checks = plan(brain, request, text)
     tell(stage="planned", checks=checks)
+    known = {}
     for n, c in enumerate(checks):
         p = open_page()
         try:
@@ -507,7 +513,7 @@ def witness(brain, open_page, request, tell=lambda **k: None):
         finally:
             p.close()
         tell(stage="judge", check=n)
-        c.update(look_into(brain, request, c, c["record"]))
+        c.update(look_into(brain, request, c, c["record"], known))
         tell(stage="judged", check=n, result=c)
     return overall(checks), checks
 

@@ -1701,7 +1701,7 @@ class Check(TempDir):
         self.assertEqual((r["verdict"], len(r["checks"]), r["error"]), ("problem", 1, ""))
         one = r["checks"][0]
         self.assertEqual((one["step"], one["should"], one["sure"]), (0, "Switched 1", False))
-        self.assertIn("Nothing on the page changed", one["saw"])
+        self.assertEqual(one["saw"], "“Switched 0” stayed the same")
         self.assertIn('1. Clicked button "Switch"', one["for_ai"])
         self.assertTrue(c.picture(r["id"], one["record"]["steps"][0]["picture"]).startswith(b"\xff\xd8"))
         self.assertEqual([x["problems"] for x in c.list()], [1])
