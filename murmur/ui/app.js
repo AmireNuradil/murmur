@@ -297,7 +297,7 @@ async function agent(main) {
 
 /* ------------------------------------------------------------------ models: where each AI job runs */
 const KIND_NAMES = { builtin: "Built into Murmur", ollama: "Ollama on another PC", openai: "Any OpenAI-style server" };
-const SENDS = { editor: "what you dictate", ask: "your questions, plus what screen memory found for them" };
+const SENDS = { editor: "what you dictate", ask: "your questions, plus what screen memory found for them, and the pages of an app you check" };
 async function models(main) {
   const R = await api("sources");
   const need = { editor: "editor", ask: "ask" };
@@ -620,6 +620,7 @@ async function check(main, open) {
         <p class="faint">Say it like you said it to your AI${has("dictation") ? ": press the mouse button and talk" : ""}. Murmur only checks what you asked for.</p></div>
       <div class="row"><button class="primary" id="ckgo">Check it</button>
         <span class="faint">It really uses the app, so it can add, change and delete things in it. Takes a few minutes.</span></div>
+      ${D.judge_at && D.judge_at !== "this PC" ? `<p class="ck-away">The texts on your app's pages and what you asked for go to your model ${esc(D.judge)} on ${esc(D.judge_at)}, because you chose it on the Models page. Pictures stay here.</p>` : ""}
       <p class="status bad" id="ckerr" role="alert" hidden></p>
     </form>
     ${D.reports.length ? `<section class="ck-past"><h2>Earlier checks</h2><div class="rows">${D.reports.slice(0, 8).map(r => `

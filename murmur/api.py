@@ -572,7 +572,10 @@ class Api:
             return {"error": str(e)}
 
     def r_check(self):
-        return self.ctl.checks.status() | {"reports": self.ctl.checks.list()[:30]}
+        from . import sources
+        s = sources.spec(self.ctl.cfg, "ask")
+        away = "" if s["kind"] == "builtin" else sources.where(s.get("url", ""))        # who gets to read the app's pages
+        return self.ctl.checks.status() | {"reports": self.ctl.checks.list()[:30], "judge_at": away, "judge": s.get("model", "") if away else ""}
 
     def r_check_apps(self):
         from .checks import running_apps

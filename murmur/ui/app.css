@@ -259,6 +259,7 @@ section.src .seg { justify-self: start; }
 .ck-form label { font: 600 16px var(--display); }
 .ck-form textarea { min-height: 104px; }
 .ck-form .nowrap button { flex: none; }
+.ck-away { color: var(--memory); font-size: 14px; max-width: 68ch; }
 .ck-apps { display: flex; flex-wrap: wrap; gap: 8px; }
 .ck-apps button[aria-pressed="true"] { border-color: var(--agent); background: rgba(121,211,178,.1); }
 .primary:disabled, .ghost:disabled { opacity: .5; cursor: default; }

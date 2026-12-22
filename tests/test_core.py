@@ -1780,6 +1780,16 @@ class Check(TempDir):
         _, r = self.run_check(self.Brain(plan, [("click", 2, "")]))
         self.assertIn("crashed", r["checks"][0]["saw"])
 
+    def test_says_when_pages_leave_this_pc(self):
+        from murmur import api
+        ctl = type("C", (), {})()
+        ctl.cfg, ctl.checks = offline_config(), self.checks.Checks(offline_config(), os.path.join(self.tmp, "checks"))
+        self.assertEqual(api.Api(ctl).r_check()["judge_at"], "")
+        ctl.cfg.update(ask_source={"kind": "openai", "url": "https://api.example.com", "model": "big", "key": "secret"})
+        r = api.Api(ctl).r_check()
+        self.assertEqual((r["judge_at"], r["judge"]), ("the internet", "big"))
+        self.assertNotIn("secret", json.dumps(r))
+
     def test_stop_and_refusals(self):
         c = self.checks.Checks(offline_config(), os.path.join(self.tmp, "checks"))
         for target, request in (("https://example.com", "a shop with a cart"), ("", "a shop with a cart"), (self.page, "hi"),
