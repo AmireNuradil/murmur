@@ -1605,23 +1605,23 @@ class Check(TempDir):
 
     class Brain:
         """Answers from a list, like a model would."""
-        def __init__(self, plan, actions, different=(), wrong=""):
-            self.plan, self.actions, self.different, self.wrong, self.asked = plan, list(actions), set(different), wrong, 0
+        def __init__(self, plan, actions, wrong="", votes=()):
+            self.plan, self.actions, self.wrong, self.votes = plan, list(actions), wrong, list(votes)
 
-        def fill(self, messages, fmt, tokens=0):
+        def fill(self, messages, fmt, tokens=0, seed=0):
             if "checks" in fmt["properties"]:
                 return {"checks": self.plan}
             if "action" in fmt["properties"]:
                 a, t, x = self.actions.pop(0) if self.actions else ("done", 0, "")
                 return {"why": "", "action": a, "target": t, "text": x}
-            self.asked += 1
-            return {"reasoning": "", "answer": "different" if self.asked in self.different else "same"}
-
-        def say(self, system, user, tokens=0):
-            return "something"
-
-        def think(self, system, user, tokens=0):
-            return "WRONG: " + self.wrong if self.wrong else "FINE: normal"
+            if "already" in fmt["properties"]:
+                return {"found": "", "already": "yes" if self.wrong == "so" else "no"}
+            if "think" in fmt["properties"]:                      # A or B: always the one that isn't what the app did
+                text = messages[-1]["content"]
+                if self.votes and not self.votes.pop(0):
+                    return {"think": "", "answer": "same"}
+                return {"think": "", "answer": "A" if self.wrong in text.split("\nA: ")[1].split("\n\nB: ")[0] else "B"}
+            return {"should": "", "shows": "", "difference": "no effect" if self.wrong else "nothing", "instead": self.wrong}
 
     def run_check(self, brain, request="A lamp with a switch that counts, please"):
         c = self.checks.Checks(offline_config(), os.path.join(self.tmp, "checks"))
@@ -1657,11 +1657,11 @@ class Check(TempDir):
             f.write(self.PAGE.replace("color:#fff", "color:#000").replace("n++;", ""))      # the counter is stuck
         plan = [{"quote": "a switch that counts", "steps": [{"do": "click Switch", "then": "1"}]},
                 {"quote": "it makes coffee", "steps": [{"do": "x", "then": "y"}]}]            # nobody asked for that
-        c, r = self.run_check(self.Brain(plan, [("click", 1, "")], different=[1], wrong="Switched 1"))
+        c, r = self.run_check(self.Brain(plan, [("click", 1, "")], "Switched 1", [1, 0, 1]))
         self.assertEqual((r["verdict"], len(r["checks"]), r["error"]), ("problem", 1, ""))
         one = r["checks"][0]
         self.assertEqual((one["step"], one["should"], one["sure"]), (0, "Switched 1", False))
-        self.assertIn("nothing on the page changed", one["saw"])
+        self.assertIn("Nothing on the page changed", one["saw"])
         self.assertIn('1. Clicked button "Switch"', one["for_ai"])
         self.assertTrue(c.picture(r["id"], one["record"]["steps"][0]["picture"]).startswith(b"\xff\xd8"))
         self.assertEqual([x["problems"] for x in c.list()], [1])
@@ -1672,8 +1672,21 @@ class Check(TempDir):
         with open(self.page, "w", encoding="utf-8") as f:
             f.write(self.PAGE.replace("color:#fff", "color:#000"))
         plan = [{"quote": "a switch", "steps": [{"do": "click", "then": "1"}]}]
-        _, r = self.run_check(self.Brain(plan, [("click", 1, "")], different=[1]))       # suspicious, but fine on a second look
+        _, r = self.run_check(self.Brain(plan, [("click", 1, "")], "xyz", [1, 0, 0]))     # outvoted
         self.assertEqual((r["verdict"], r["checks"][0]["state"]), ("fine", "fine"))
+        _, r = self.run_check(self.Brain(plan, [("click", 1, "")], "so"))                    # asks for what is already there
+        self.assertEqual(r["verdict"], "fine")
+
+    def test_plain_words_and_preparing_steps(self):
+        w = self.w
+        form = 'text box "Name" containing "%s" list "Time" set to "10:00", choices: 10:00 / 11:00 button "Book"'
+        rec = {"start": [form % "", "Total 0"], "look": "light", "notes": [], "steps": [
+            {"did": 'typed "Bob" into text box "Name"', "problem": "", "notes": [], "page": [form % "Bob", "Total 0"], "look": "light"},
+            {"did": 'clicked button "Book"', "problem": "", "notes": [], "page": [form % "", "Total 1"], "look": "light"}]}
+        self.assertEqual(w.saw(rec, 0), "“Name: (empty) Time: 10:00 [Book]” became “Name: Bob Time: 10:00 [Book]”")
+        self.assertEqual(w.saw(rec, 1), "“Total 0” became “Total 1”")                # that the form emptied itself isn't news
+        self.assertEqual([w.only_preparing(rec, i) for i in (0, 1)], [True, False])
+        self.assertFalse(w.only_preparing(dict(rec, steps=rec["steps"][:1]), 0))      # nothing pressed after it: judge it
 
     def test_facts_need_no_model(self):
         plan = [{"quote": "a lamp", "steps": [{"do": "look", "then": "ok"}]}]

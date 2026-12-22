@@ -58,9 +58,11 @@ function go(p) {
   let at = null;
   if (String(p).startsWith("timeline:")) { at = Number(p.split(":")[1]); p = "timeline"; }
   if (p === "memory") p = "timeline";
+  if (String(p).startsWith("check:")) { at = p.slice(6); p = "check"; }
   page = p;
   document.querySelectorAll("#nav button").forEach(b => b.setAttribute("aria-current", b.dataset.page === p ? "page" : "false"));
-  const main = $("#main"); main.innerHTML = ""; main.scrollTop = 0;
+  const main = document.createElement("div");      // each page its own: one that loads slowly can't draw over the next
+  $("#main").replaceChildren(main); $("#main").scrollTop = 0;
   ({ home, modules, models, timeline, history, words, agent, check, settings, share }[p] || home)(main, at).catch(e => { if (e.message !== "offline") main.innerHTML = `<p class="empty">Couldn't load this page: ${esc(e.message)}</p>`; });
 }
 
@@ -636,7 +638,7 @@ async function check(main, open) {
     if (r.error) return err(r.error);
     go("check");
   };
-  main.querySelectorAll(".ck-row").forEach(b => b.onclick = () => { main.innerHTML = ""; main.scrollTop = 0; checkReport(main, b.dataset.id); });
+  main.querySelectorAll(".ck-row").forEach(b => b.onclick = () => go("check:" + b.dataset.id));
   const mark = () => main.querySelectorAll("#ckapps button").forEach(b => b.setAttribute("aria-pressed", b.dataset.url === $("#ckt").value));
   savePoints($("#cksave"));
   const apps = (await api("check/apps")).apps;
@@ -659,7 +661,7 @@ async function checkLive(main) {
   const tick = async () => {
     if (page !== "check" || !$("#ckplan")) return;
     const s = await api("check/status"), n = s.now;
-    if (!s.running) { go("check"); if (n && n.id && n.error !== "stopped") { $("#main").innerHTML = ""; checkReport($("#main"), n.id); } return; }
+    if (!s.running) return go(n && n.id && n.error !== "stopped" ? "check:" + n.id : "check");
     $("#ckplan").innerHTML = n.plan.map((c, i) => { const now = i === n.check && !c.state; const [t, k] = now ? ["Trying it", "now"] : STATE[c.state] || STATE[""];
       return `<li class="${k}"><q>${esc(c.quote)}</q><em class="ck-state ${k}">${t}</em></li>`; }).join("") || `<li class="wait">Reading what you asked for…</li>`;
     const last = n.steps[n.steps.length - 1];
@@ -690,7 +692,6 @@ async function checkReport(main, id) {
         <figure class="${c.state === "problem" && c.step === i - 1 ? "here" : ""}"><div class="ck-frame" data-pic="${esc(s.picture || "")}" data-pt="${s.point ? s.point.join(",") : ""}"></div>
           <figcaption>${i ? `${i}. ${didText(s.did)}` : "The page at the start"}${s.problem ? ` <span class="faint">(wasn't possible)</span>` : ""}</figcaption></figure>`).join("")}</div></section>`; }).join("")}
     <div class="row"><button class="ghost" id="ckagain">Check again</button><button class="ghost danger" id="ckdel">Delete this report</button></div></div>`;
-  main.scrollTop = 0;
   $("#ckback").onclick = () => go("check");
   $("#ckagain").onclick = () => { CK.target = /^file:/.test(r.url) ? decodeURIComponent(r.url.replace(/^file:\/\/\//, "")) : r.url; CK.request = r.request; go("check"); };
   $("#ckdel").onclick = async () => { if (await confirmBox("Delete this report?", "The report and its pictures are deleted from this PC.", "Delete")) { await api("check/delete", { id, confirm: true }); go("check"); } };
@@ -699,7 +700,7 @@ async function checkReport(main, id) {
   const load = async el => { if (!el.dataset.pic || el.dataset.done) return; el.dataset.done = 1;
     const p = await api(`check/picture?id=${encodeURIComponent(id)}&name=${el.dataset.pic}`);
     if (p.jpg) { el.innerHTML = frame(p.jpg, el.dataset.pt ? el.dataset.pt.split(",").map(Number) : null); el.onclick = () => bigPicture(el.innerHTML, el.nextElementSibling.innerHTML); } };
-  const io = new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting) { io.unobserve(e.target); load(e.target).catch(() => {}); } }), { root: main, rootMargin: "300px" });
+  const io = new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting) { io.unobserve(e.target); load(e.target).catch(() => {}); } }), { root: $("#main"), rootMargin: "300px" });
   main.querySelectorAll(".ck-frame").forEach(el => io.observe(el));
 }
 function bigPicture(html, caption) {

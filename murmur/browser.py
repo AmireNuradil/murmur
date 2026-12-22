@@ -236,7 +236,7 @@ LOOK = r"""(() => {
     if (act && r.width && r.height) {
       if (block && s.display !== 'inline-block') nl();
       const inner = e.querySelector('input,select,button,textarea');
-      if (!inner) { const t = e.innerText || e.getAttribute('aria-label') || e.title; line.push(`${num(e)} ${T === 'A' ? 'link' : T === 'BUTTON' ? 'button' : 'clickable'} ${t ? q(t) : '(empty)'}${t && unreadable(e) ? ' (INVISIBLE to a person: text has the same colour as its background)' : ''}${usable(e)}`); if (block && s.display !== 'inline-block' && T !== 'BUTTON') nl(); return; } }
+      if (!inner) { const w = (e.innerText || '').trim(), t = (w.length > 2 ? w : '') || e.getAttribute('aria-label') || e.title || w; line.push(`${num(e)} ${T === 'A' ? 'link' : T === 'BUTTON' ? 'button' : 'clickable'} ${t ? q(t) : '(empty)'}${t && unreadable(e) ? ' (INVISIBLE to a person: text has the same colour as its background)' : ''}${usable(e)}`); if (block && s.display !== 'inline-block' && T !== 'BUTTON') nl(); return; } }
     if (block && s.display !== 'inline-block') nl();
     for (const c of e.childNodes) walk(c);
     if (T === 'TD' || T === 'TH') line.push('|');

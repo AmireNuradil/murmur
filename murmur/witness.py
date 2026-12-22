@@ -4,9 +4,10 @@ An AI that wrote an app will say it works. This looks for itself, in a hidden br
   1. plan     the person's own words -> a few things to try, each a short script
   2. try      on a fresh page: do one thing, write down what changed, take a picture, repeat
   3. facts    some things need no opinion: the page's code crashed, text nobody can see
-  4. suspect  before looking at a result, say what a correct app would show, then compare. Saying it first keeps
-              a small model from explaining a mistake away
-  5. verify   think about each suspicious step alone; only what still looks wrong is reported
+  4. judge    one small question per step: is this what the page should show? A whole record at once is too much
+              for a small model (it called "10 miles = 6.21 km" correct); one step at a time isn't
+  5. confirm  what the app did against what it should have done, as A and B, without saying which is which. Only
+              what loses that comparison most of the time is reported
 
 The program does the clicking and keeps the record; the model only decides what to try and what it means.
 Measured in bench/witness (apps that work and the same apps with one hidden mistake).
@@ -21,7 +22,7 @@ import requests
 log = logging.getLogger("murmur.witness")
 
 MAX_STEPS = 12              # per thing to try
-MAX_SUSPECTS = 3            # suspicious steps to think about, per thing
+VOTES = 3                   # for a step that looks wrong
 
 PLAN = """You prepare tests for a small app that an AI built for a person who can't read code.
 From the person's request, list the separate things the app must do (2 to 4), each once. For each give:
@@ -31,6 +32,7 @@ A good script EXPOSES a bad app: it first makes something happen, uses the featu
 - A rule (never, only, can't, must, otherwise): break the rule; a correct app refuses.
 - Remembering: change something, open the page again, look.
 - Several directions, pages, turns or choices: go through all of them, up to and past the end.
+Keep it short: small numbers, and never the same button more than three times in a row.
 Every test starts on a fresh page and knows nothing of the other tests. Typing always replaces everything in a field. Use only fields and buttons that exist on the page.
 
 Example. Request: "A lamp page with a switch, and it counts how often I switched."
@@ -48,16 +50,30 @@ Reply with ONE next action (why: a few words):
   done                      you have seen enough to know whether it works
 Numbers can change after every action: always use those of the newest page. Follow the script step by step to its end, even if the app behaves differently than expected; fill in fields the script forgot if they are needed. Then choose done."""
 
-PREDICT = """You know how a correct small app behaves. You get what a person asked for, everything done so far with what the page showed, and the NEXT action. Say what a correct app must show right after that action, as exactly as possible: exact numbers (calculate them from what was typed and from what the page shows now), which texts appear, change, stay or go. Only what follows from the request and common sense. One or two sentences."""
+KEEP_USING = """The script is done. Now keep using the app, the way a person would after this: do this once more, on the page as it is now: %s
+Then choose done."""
 
-COMPARE = """You compare what a correct app should show after an action with what the app really showed. Differences in wording, rounding or looks don't matter, nor does anything the person never asked for. Wrong numbers, missing or extra results, a rule not enforced, or no reaction do matter.
-  same       it fits, or the difference doesn't matter for what the person asked for
-  different  the app did something wrong for what the person asked for"""
+JUDGE = """A person who can't read code asked an AI for a small app. Someone tried it. You get one step of that. Compare what the app did in this step with what a correct app does.
+It is a fault when the person's own words, plain arithmetic or common sense clearly say the page should show something else. For example a wrong number, a rule from the request that isn't kept, a button that doesn't do its job, something lost that had to be remembered.
+It is no fault: a different wording, order or look; something extra that does no harm; a normal habit of apps (forms empty themselves, a button's words change with its state, a result changes only when its button is pressed); something the request doesn't mention; a mistake of the person trying it; or you are not certain.
+should: what a correct app would show right after this step. Work numbers out here, with the values that were really typed, in one or two short sentences.
+shows: what the page really shows, in one short sentence.
+difference: what kind of difference that is:
+  nothing          they agree, or the page does what was asked in its own way, or you are not certain
+  extra or look    more text than expected, other words, another order, colours, a tidier way to show it
+  wrong result     a number, name or text that is false
+  no effect        what was asked for didn't happen
+  rule broken      the app allowed what the person said it must not allow
+  lost             something that had to stay is gone
+instead: if there is a fault, what the page should show instead, for the person, in a few plain words without field names; else empty."""
 
-VERIFY = """A person who can't read code asked an AI for a small app. Someone tried it. One step looks suspicious. Decide whether the app really did something wrong there.
-WRONG means: the person's own words, plain arithmetic or common sense clearly say the page should show something else. For example a wrong number, a rule from the request that isn't kept, a button that doesn't do its job, something lost that had to be remembered, text nobody can see.
-FINE means everything else: a different wording, order or look; a normal habit of apps (forms empty themselves, a button's words change with its state, a result changes only when its button is pressed); something the request doesn't mention; a mistake of the person trying it; or you are not certain.
-Calculate carefully when there are numbers. Keep your thinking short. Your answer must be one line: WRONG: <what the page should have shown instead, in a few plain words> or FINE: <why>"""
+CONFIRM = """You know how correct small apps behave. A person asked for an app. After one step there are two descriptions, A and B, of what happened or should happen. Decide which one a correct app does.
+think: what this button or field does by its name and by what was pressed before; do the arithmetic from what was typed; which of the person's own words matter here. Two or three short sentences.
+answer: A or B, whichever a correct app does. "same" if they say the same thing, don't contradict each other, or differ only in wording, looks or something the person never asked for."""
+
+ALREADY = """You get a page before and after a step, and a statement about how the page should be after the step. Read carefully: is the statement already true for the page after the step?
+found: the lines of the page after the step that the statement is about, copied; or "none" if it is about something that should not be there and isn't.
+already: "yes" if everything the statement asks for is so on the page after the step, "no" if anything it asks for is missing or different."""
 
 TEXT = {"type": "string"}
 
@@ -70,7 +86,12 @@ PLAN_FORMAT = form(checks={"type": "array", "minItems": 1, "maxItems": 4, "items
     quote=TEXT, steps={"type": "array", "minItems": 1, "maxItems": 8, "items": form(do=TEXT, then=TEXT)})})
 TRY_FORMAT = form(why={"type": "string", "maxLength": 70}, target={"type": "integer"}, text={"type": "string", "maxLength": 200},
                   action={"type": "string", "enum": ["click", "type", "choose", "enter", "wait", "reload", "done"]})
-COMPARE_FORMAT = form(reasoning=TEXT, answer={"type": "string", "enum": ["same", "different"]})
+FAULTS = ("wrong result", "no effect", "rule broken", "lost")
+JUDGE_FORMAT = form(should=TEXT, shows=TEXT, difference={"type": "string", "enum": ["nothing", "extra or look", *FAULTS]}, instead=TEXT)
+
+
+ALREADY_FORMAT = form(found=TEXT, already={"type": "string", "enum": ["yes", "no"]})
+CONFIRM_FORMAT = form(think=TEXT, answer={"type": "string", "enum": ["A", "B", "same"]})
 
 
 class Stopped(Exception):
@@ -87,42 +108,32 @@ class Brain:
             self.url, self.model = source.url, source.model
         self.calls = self.wrote = 0
 
-    def _ollama(self, messages, tokens, fmt=None, think=False, temperature=0.0, timeout=600):
-        body = {"model": self.model, "stream": False, "think": think, "keep_alive": "2m", "messages": messages,
-                "options": {"temperature": temperature, "seed": 1, "num_ctx": self.num_ctx, "num_predict": tokens}}
+    def _ollama(self, messages, tokens, fmt=None, seed=0, timeout=300):
+        body = {"model": self.model, "stream": False, "think": False, "keep_alive": "2m", "messages": messages,
+                "options": {"temperature": 0.7 if seed else 0, "seed": seed, "num_ctx": self.num_ctx, "num_predict": tokens}}
         if fmt:
             body["format"] = fmt
         r = requests.post(self.url + "/api/chat", json=body, timeout=timeout)
         if r.status_code == 400 and "think" in body:           # a model that can't switch thinking on or off
             body.pop("think")
             r = requests.post(self.url + "/api/chat", json=body, timeout=timeout)
+        if r.status_code >= 500:                               # the model server hiccuped: once more
+            r = requests.post(self.url + "/api/chat", json=body, timeout=timeout)
         r.raise_for_status()
         d = r.json()
         self.wrote += d.get("eval_count", 0)
         return re.sub(r"(?s)<think>.*?</think>", "", d["message"]["content"]).strip()
 
-    def say(self, system, user, tokens=200):
-        self.calls += 1
-        m = [{"role": "system", "content": system}, {"role": "user", "content": user}]
-        return self.source.chat(m, max_tokens=tokens)["content"] if self.source else self._ollama(m, tokens)
-
-    def think(self, system, user, tokens=3000):
-        self.calls += 1
-        m = [{"role": "system", "content": system}, {"role": "user", "content": user}]
-        if self.source:
-            return self.source.chat(m, max_tokens=tokens, timeout=600)["content"]
-        return self._ollama(m, tokens, think=True, temperature=0.6)
-
-    def fill(self, messages, fmt, tokens=500):
-        """An answer in the given form, or None if it was cut off or garbled."""
+    def fill(self, messages, fmt, tokens=500, seed=0):
+        """An answer in the given form, or None if it was cut off or garbled. Another seed gives another opinion."""
         self.calls += 1
         if self.source:
             messages = messages[:-1] + [dict(messages[-1], content=messages[-1]["content"] +
                                              "\n\nAnswer only with JSON that fits this schema:\n" + json.dumps(fmt))]
-            text = self.source.chat(messages, max_tokens=tokens)["content"]
+            text = self.source.chat(messages, max_tokens=tokens, temperature=0.7 if seed else 0)["content"]
             text = text[text.find("{"):text.rfind("}") + 1]
         else:
-            text = self._ollama(messages, tokens, fmt)
+            text = self._ollama(messages, tokens, fmt, seed)
         try:
             d = json.loads(text)
             return d if all(k in d for k in fmt["required"]) else None
@@ -209,9 +220,12 @@ def beside(lines, n):
     me = name_of(lines, n)
     if sum(me in x for x in plain(lines)) < 2 and sum(x.count(me) for x in plain(lines)) < 2:
         return ""
-    line = next((x for x in lines if f"[{n}] " in x), "")
-    words = re.sub(r"\s+", " ", re.sub(r'\[\d+\] [a-z ]+"[^"]*"(?: \([^)]*\))*|\[\d+\] (?:checkbox|radio) *(?:"[^"]*")? \(\w+\)', " ", line)).strip(" |")
-    return f" in the line '{words[:60]}'" if words else ""
+    at = next((k for k, x in enumerate(lines) if f"[{n}] " in x), 0)
+    for k, how in ((at, "in the line"), (at - 1, "under"), (at - 2, "under")):        # its own line, else what stands above it
+        words = re.sub(r"\s+", " ", re.sub(r'\[\d+\] [a-z ]+"[^"]*"(?: \([^)]*\))*|\[\d+\] (?:checkbox|radio) *(?:"[^"]*")? \(\w+\)', " ", lines[k])).strip(" |") if k >= 0 else ""
+        if words:
+            return f" {how} '{words[:60]}'"
+    return ""
 
 
 def describe(a, lines):
@@ -230,9 +244,13 @@ def try_it(brain, page, request, check, seen=lambda **k: None):
     seen(step=None, page=page, rec=rec)
     msgs = [{"role": "system", "content": TRY},
             {"role": "user", "content": f"The person asked for: {request}\n\nTEST: {check['quote']}\nScript (action -> what a correct app shows):\n{script(check)}\n\n{text}"}]
-    done = {}
-    for _ in range(min(MAX_STEPS, len(check["steps"]) + 4)):
+    done, more = {}, False
+    for _ in range(min(MAX_STEPS, len(check["steps"]) + 6)):
         a = brain.fill(msgs, TRY_FORMAT, 220)
+        if a and a["action"] == "done" and rec["steps"] and not more:
+            more = True                      # mistakes often show only when somebody goes on using the app
+            msgs += [{"role": "assistant", "content": json.dumps(a, ensure_ascii=False)}, {"role": "user", "content": KEEP_USING % check["steps"][0]["do"] + "\n\n" + text}]
+            continue
         if not a or a["action"] == "done":
             break
         a = {"action": a["action"], "target": int(a.get("target") or 0), "text": str(a.get("text") or ""), "why": a.get("why", "")}
@@ -268,32 +286,60 @@ def facts(rec):
     return out
 
 
-def suspects(brain, request, rec):
-    """Steps where the page didn't show what a correct app would, by a guess made before looking."""
-    out, done = [], ""
-    for i, s in enumerate(rec["steps"]):
-        if s["problem"]:
-            continue
-        now, after = listed(before(rec, i)["page"]), result(rec, i)
-        should = brain.say(PREDICT, f"The person asked for: {request}\n\nDone so far:\n{done or '  nothing'}\n\nThe page now:\n{now}\n\nNEXT ACTION: the tester {s['did']}.")
-        j = brain.fill([{"role": "system", "content": COMPARE}, {"role": "user", "content":
-                        f"The person asked for: {request}\n\nThe page before:\n{now}\n\nACTION: the tester {s['did']}.\n\nA CORRECT APP SHOWS: {should}\n\nTHE APP REALLY SHOWED:\n{after}"}],
-                       COMPARE_FORMAT, 350)
-        if j and j["answer"] == "different":
-            out.append(i)
-            if len(out) >= MAX_SUSPECTS:
-                break
-        done += f"  the tester {s['did']}:\n{after}\n"
-    return out
+def last_time(rec, i):
+    """What the same action did before: buttons that open and close things are hard to follow otherwise."""
+    k = next((k for k in range(i - 1, -1, -1) if rec["steps"][k]["did"] == rec["steps"][i]["did"] and not rec["steps"][k]["problem"]), None)
+    return "" if k is None else f"(The last time the tester did this, in step {k + 1}: {result(rec, k).strip()})\n"
 
 
-def verify(brain, request, rec, i):
-    """Think about one step alone. What the page should have shown, or '' if the step is fine."""
+def only_preparing(rec, i):
+    """A field was filled in, nothing else happened, and something was pressed afterwards: what counts is what came then."""
     s = rec["steps"][i]
-    t = brain.think(VERIFY, f"THE PERSON ASKED FOR: {request}\n\nWhat happened before:\n{history(rec, i)}\n\nTHE STEP: the tester {s['did']}.\n"
-                            f"The page before it:\n{listed(before(rec, i)['page'])}\nWhat the app did:\n{result(rec, i)}\nThe page after it:\n{listed(s['page'])}")
-    m = re.search(r"\bWRONG\b\W*(.*)", t, re.S)
-    return re.sub(r"[*`]+", "", m.group(1)).strip().split("\n")[0][:300] if m else ""
+    if i + 1 >= len(rec["steps"]) or s["notes"] or not re.match(r"typed|cleared|chose", s["did"]):
+        return False
+    return len(changes(before(rec, i)["page"], s["page"], before(rec, i)["look"], s["look"]).split("\n")) <= 1
+
+
+def the_step(request, rec, i):
+    """One step with everything a judge needs to know."""
+    s = rec["steps"][i]
+    return (f"THE PERSON ASKED FOR: {request}\n\nWhat happened before:\n{history(rec, i)}\n\nTHE STEP: the tester {s['did']}.\n{last_time(rec, i)}"
+            f"The page before it:\n{listed(before(rec, i)['page'])}\nWhat the app did:\n{result(rec, i)}\nThe page after it:\n{listed(s['page'])}")
+
+
+def already_so(brain, rec, i, should):
+    """Many mistaken complaints ask for exactly what the page shows."""
+    a = brain.fill([{"role": "system", "content": ALREADY}, {"role": "user", "content":
+                    f"The page before the step:\n{listed(before(rec, i)['page'])}\n\nThe page after the step:\n{listed(rec['steps'][i]['page'])}\n\nSTATEMENT: {should}"}],
+                   ALREADY_FORMAT, 300)
+    return bool(a and a["already"] == "yes")
+
+
+def confirm(brain, request, rec, i, should):
+    """The last hurdle before a person hears about it: what the app did against what the complaint wants, without
+    saying which is which. The order changes with every vote."""
+    if already_so(brain, rec, i, should):
+        return False
+    s, did, yes = rec["steps"][i], "\n".join(x.strip() for x in result(rec, i).split("\n")), 0
+    for seed in range(VOTES):
+        a, b = (did, should) if seed % 2 else (should, did)
+        r = brain.fill([{"role": "system", "content": CONFIRM}, {"role": "user", "content":
+                        f"THE PERSON ASKED FOR: {request}\n\nWhat happened before:\n{history(rec, i)}\n\nThe page now:\n{listed(before(rec, i)['page'])}\n\n"
+                        f"THE STEP: the tester {s['did']}.\n{last_time(rec, i)}\nA: {a}\n\nB: {b}"}], CONFIRM_FORMAT, 400, seed)
+        yes += bool(r and r["answer"] == ("B" if seed % 2 else "A"))
+        if yes * 2 > VOTES or (seed + 1 - yes) * 2 > VOTES:
+            break
+    return yes * 2 > VOTES
+
+
+def judge(brain, request, rec, i):
+    """Is this step what a correct app does? '' if so, else what the page should have shown."""
+    msgs = [{"role": "system", "content": JUDGE}, {"role": "user", "content": the_step(request, rec, i)}]
+    a = brain.fill(msgs, JUDGE_FORMAT, 700)
+    if not a or a["difference"] not in FAULTS:      # what it noticed counts; asked for a verdict, a small model often
+        return ""                                   # describes the fault exactly and then calls it fine
+    should = (a["instead"] or a["should"]).strip()[:300]
+    return should if confirm(brain, request, rec, i, should) else ""
 
 
 def look_into(brain, request, check, rec):
@@ -302,31 +348,40 @@ def look_into(brain, request, check, rec):
         return {"state": "problem", "sure": True, "step": i, "saw": wrong, "should": should}
     if not any(not s["problem"] for s in rec["steps"]):
         return {"state": "unsure", "step": None, "saw": "I couldn't find a way to try this.", "should": ""}
-    for i in suspects(brain, request, rec):
-        should = verify(brain, request, rec, i)
+    for i, s in enumerate(rec["steps"]):
+        should = "" if s["problem"] or only_preparing(rec, i) else judge(brain, request, rec, i)
         if should:
             return {"state": "problem", "sure": False, "step": i, "saw": saw(rec, i), "should": should}
     return {"state": "fine", "step": None, "saw": "", "should": ""}
 
 
 def saw(rec, i):
-    """The result of a step for a person: short, without the names of fields around it."""
+    """The result of a step for a person: short, in plain words."""
     out = []
     for x in result(rec, i).split("\n"):
         x = x.strip()
         m = re.fullmatch(r"the line '(.*)' now says '(.*)'", x)
         if m:
-            out.append(f"“{short(m.group(1))}” became “{short(m.group(2))}”")
+            a, b = short(m.group(1)), short(m.group(2))
+            if a != b:
+                out.append((f"“{a}” became “{b}”", bool(re.search(FIELD, m.group(2)))))
         elif x.startswith("new line: "):
-            out.append(f"“{short(x[11:-1])}” appeared")
+            out.append((f"“{short(x[11:-1])}” appeared", False))
         elif x.startswith("this line is gone: "):
-            out.append(f"“{short(x[20:-1])}” disappeared")
+            out.append((f"“{short(x[20:-1])}” disappeared", False))
         elif x:
-            out.append(x)
-    return "; ".join(out[:3])
+            out.append((x[0].upper() + x[1:], False))
+    say = [t for t, field in out if not field] or [t for t, _ in out]       # what was typed isn't news
+    return "; ".join(say[:3]) or "Nothing on the page changed"
+
+
+FIELD = r'(?:text box|text area|[a-z]+ box) "([^"]*)" containing "([^"]*)"'
 
 
 def short(line):
+    line = re.sub(FIELD, lambda m: f"{m.group(1)}: {m.group(2) or '(empty)'}", line)
+    line = re.sub(r'list "([^"]*)" set to "([^"]*)", choices: .*?(?= (?:button|link|text|list|checkbox|radio|\w+ box) |$)', r"\1: \2", line)
+    line = re.sub(r'(checkbox|radio) *(?:"([^"]*)")? \((on|off)\)', lambda m: f"{'☑' if m.group(3) == 'on' else '☐'} {m.group(2) or ''}".strip(), line)
     line = re.sub(r'(?:button|link|clickable) "([^"]*)"', r"[\1]", line)
     return line if len(line) <= 90 else line[:88] + "…"
 
