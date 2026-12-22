@@ -688,7 +688,7 @@ async function checkReport(main, id) {
     ${r.checks.map((c, k) => { const [t, cls] = STATE[c.state] || STATE.unsure; return `
     <section class="ck-one ${cls}"><header><h2>“${esc(c.quote)}”</h2><em class="ck-state ${cls}">${t}</em></header>
       ${c.state === "problem" || c.state === "look" ? `<div class="ck-told"><div><p class="label">What happened</p><p>${esc(c.saw)}</p></div><div><p class="label">${c.state === "look" ? "What I expected" : "What should happen"}</p><p>${esc(c.should)}</p></div></div>
-      <div class="row"><button class="primary small" data-copy="${k}">Copy for your AI</button><span class="faint">${c.sure ? "This is a fact from the page itself." : c.state === "look" ? "Only if you agree." : "This is Murmur's judgment."}</span></div>` : c.state === "unsure" ? `<p class="mute">${esc(c.saw)}</p>` : ""}
+      <div class="row"><button class="primary small" data-copy="${k}">Copy for your AI</button><button class="ghost small" data-again="${k}">Is it fixed?</button><span class="faint">${c.sure ? "This is a fact from the page itself." : c.state === "look" ? "Only if you agree." : "This is Murmur's judgment."}</span></div>${againBox(c.again)}` : c.state === "unsure" ? `<p class="mute">${esc(c.saw)}</p>` : ""}
       <div class="ck-strip" tabindex="0" aria-label="What Murmur did, step by step">${[c.record, ...c.record.steps].map((s, i) => `
         <figure class="${c.step === i - 1 && c.state !== "fine" && c.step !== null ? "here" : ""}"><div class="ck-frame" data-pic="${esc(s.picture || "")}" data-pt="${s.point ? s.point.join(",") : ""}"></div>
           <figcaption>${i ? `${i}. ${didText(s.did)}` : "The page at the start"}${s.problem ? ` <span class="faint">(wasn't possible)</span>` : ""}</figcaption></figure>`).join("")}</div></section>`; }).join("")}
@@ -697,13 +697,28 @@ async function checkReport(main, id) {
   $("#ckagain").onclick = () => { CK.target = /^file:/.test(r.url) ? decodeURIComponent(r.url.replace(/^file:\/\/\//, "")) : r.url; CK.request = r.request; go("check"); };
   $("#ckdel").onclick = async () => { if (await confirmBox("Delete this report?", "The report and its pictures are deleted from this PC.", "Delete")) { await api("check/delete", { id, confirm: true }); go("check"); } };
   main.querySelectorAll("[data-copy]").forEach(b => b.onclick = async () => { await window.pywebview.api.copy(r.checks[b.dataset.copy].for_ai); toast("Copied. Paste it to your AI"); });
+  main.querySelectorAll("[data-again]").forEach(b => b.onclick = async () => {
+    const s0 = await api("check/again", { id, k: +b.dataset.again });
+    if (s0.error) return toastLong(s0.error);
+    main.querySelectorAll("[data-again], #ckagain, #ckdel").forEach(x => x.disabled = true); b.textContent = "Trying the same steps…";
+    for (;;) {
+      await new Promise(r => setTimeout(r, 500));
+      const s = await api("check/status");
+      if (!s.running) { if (!b.isConnected) return; if (s.now && s.now.error && s.now.error !== "stopped") toastLong(s.now.error); const y = $("#main").scrollTop; await checkReport(main, id); $("#main").scrollTop = y; return; }
+      if (s.now.steps.length && b.isConnected) b.textContent = `Step ${s.now.steps.length}…`;
+    }
+  });
   main.querySelectorAll(".ck-strip").forEach(s => { const h = s.querySelector(".here"); if (h) s.scrollLeft = h.offsetLeft - s.offsetLeft - 40; });
   const load = async el => { if (!el.dataset.pic || el.dataset.done) return; el.dataset.done = 1;
     const p = await api(`check/picture?id=${encodeURIComponent(id)}&name=${el.dataset.pic}`);
-    if (p.jpg) { el.innerHTML = frame(p.jpg, el.dataset.pt ? el.dataset.pt.split(",").map(Number) : null); el.onclick = () => bigPicture(el.innerHTML, el.nextElementSibling.innerHTML); } };
+    if (p.jpg) { el.innerHTML = frame(p.jpg, el.dataset.pt ? el.dataset.pt.split(",").map(Number) : null); el.onclick = () => bigPicture(el.innerHTML, el.parentElement.classList.contains("ck-again") ? el.nextElementSibling.querySelector("p").innerHTML : el.nextElementSibling.innerHTML); } };
   const io = new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting) { io.unobserve(e.target); load(e.target).catch(() => {}); } }), { root: $("#main"), rootMargin: "300px" });
   main.querySelectorAll(".ck-frame").forEach(el => io.observe(el));
 }
+const AGAIN = { same: ["Not fixed: the same steps give the same result", "bad"], fixed: ["Fixed: this looks right now", "good"], other: ["It changed, but it still doesn't look right", "maybe"], unsure: ["I couldn't repeat the steps", "dunno"] };
+const againBox = a => { if (!a) return ""; const [t, cls] = AGAIN[a.state] || AGAIN.unsure; const last = a.record && a.record.steps.length ? a.record.steps[a.record.steps.length - 1] : a.record;
+  return `<div class="ck-again ${cls}"><div class="ck-frame" data-pic="${esc(last && last.picture || "")}" data-pt="${last && last.point ? last.point.join(",") : ""}"></div>
+    <div><em class="ck-state ${cls}">${t}</em><p>${esc(a.saw)}</p>${a.should ? `<p class="mute">What I expected: ${esc(a.should)}</p>` : ""}<p class="faint">Tried again ${when(a.ts).replace(/^[TY]/, c => c.toLowerCase())}</p></div></div>`; };
 function bigPicture(html, caption) {
   const d = document.createElement("dialog"); d.className = "ck-zoom"; d.innerHTML = `<div class="ck-frame big">${html}</div><p>${caption}</p>`;
   d.onclick = () => d.close(); d.onclose = () => d.remove(); document.body.appendChild(d); d.showModal();

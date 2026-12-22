@@ -293,6 +293,10 @@ section.src .seg { justify-self: start; }
 .ck-one > header h2 { font-size: 19px; max-width: 60ch; }
 .ck-told { display: grid; grid-template-columns: 1fr 1fr; gap: 26px; font-size: 16px; }
 .ck-told > div:first-child p:last-child { color: var(--warn); }
+.ck-again { display: grid; grid-template-columns: 210px 1fr; gap: 20px; align-items: center; background: var(--deep); border-radius: var(--r-m); padding: 14px; border-left: 4px solid var(--faint); }
+.ck-again.good { border-left-color: var(--agent); } .ck-again.bad { border-left-color: var(--warn); } .ck-again.maybe { border-left-color: var(--memory); }
+.ck-again > div:nth-child(2) { display: grid; gap: 6px; }
+.ck-again .ck-frame { cursor: zoom-in; } .ck-again .ring { width: 18px; height: 18px; margin: -9px 0 0 -9px; border-width: 2px; }
 .ck-strip { display: flex; gap: 14px; overflow-x: auto; padding: 6px 4px 12px; scroll-behavior: smooth; }
 .ck-strip figure { flex: none; width: 262px; margin: 0; display: grid; gap: 8px; align-content: start; }
 .ck-strip .ck-frame { cursor: zoom-in; }

@@ -155,6 +155,18 @@ One app, every job is a slot you fill with whatever you want; the built-in choic
   internet, acting on the PC). Checked ones install normally; unchecked ones need you to accept full
   responsibility after seeing exactly what they can access
 
+## Check: "is it really done?" (first version built 2026-12-23)
+For people who build apps with AI and can't read the code: the AI says it works, Murmur looks for itself.
+- [x] Hidden browser that uses an app like a person and writes down what changed, with a picture of every step
+- [x] Judging with the local 9B Ask model, one small question per step; two levels: "Problem" and "Look at this"
+- [x] Report page, live view, "Copy for your AI" with the exact steps
+- [x] Save points: go back when an AI breaks or deletes something; by hand, by itself, by voice
+- [x] A test with sealed apps (bench/witness): results in the README
+- [ ] More accurate: fewer false alarms on working apps
+- [ ] Faster: a check takes minutes
+- [ ] Check again after the AI's fix, only the part that was broken
+- [ ] Five people who build with AI try it; fix what stops them
+
 ## Later: growth (do with newer models, not now)
 - Murmur's own X account, posting every day; build fans
 - Story idea for posts and videos: an ordinary person who accidentally gets into vibe coding. Uses a screen-recording app

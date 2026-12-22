@@ -1751,6 +1751,7 @@ class Check(TempDir):
         rec = {"start": ["Mug $8", '[1] button "Remove"', "Lamp $25", "Total: $33"], "look": "", "notes": [], "steps": [
             {"did": "clicked", "problem": "", "notes": [], "look": "", "page": ["Lamp $25", "Total: $33"]}]}
         self.assertEqual(self.w.saw(rec, 0, "The total should go down to $25."), "“Mug $8” disappeared; “Total: $33” stayed the same")
+        self.assertEqual(self.w.saw(rec, 0, "The total should be $25, because only the lamp is left."), "“Mug $8” disappeared; “Total: $33” stayed the same")
         self.assertEqual(self.w.saw(rec, 0), "“Mug $8” disappeared")
 
     def test_reopening_only_counts_if_it_was_asked_for(self):
@@ -1786,6 +1787,39 @@ class Check(TempDir):
         plan = [{"quote": "a lamp", "steps": [{"do": "click", "then": "4"}]}]
         _, r = self.run_check(self.Brain(plan, [("click", 1, "")]))
         self.assertIn("4", r["checks"][0]["record"]["steps"][0]["page"])
+
+    def test_is_it_fixed(self):
+        stuck = self.PAGE.replace("color:#fff", "color:#000").replace("n++;", "")
+
+        def save(html):
+            with open(self.page, "w", encoding="utf-8") as f:
+                f.write(html)
+        save(stuck)
+        plan = [{"quote": "a switch that counts", "steps": [{"do": "click Switch", "then": "1"}]}]
+        c, r = self.run_check(self.Brain(plan, [("click", 1, "")], "Switched 1"))
+
+        def again():
+            c.again(r["id"], 0)
+            c._thread.join(60)
+            return c.report(r["id"])["checks"][0]["again"]
+        used = []
+        c._brain = lambda: used.append(1) or (self.Brain(plan, []), None, "stand-in")
+        a = again()
+        self.assertEqual((a["state"], a["saw"], used), ("same", "“Switched 0” stayed the same", []))       # no model needed
+        self.assertTrue(c.picture(r["id"], a["record"]["steps"][0]["picture"]).startswith(b"\xff\xd8"))
+        save(stuck.replace("Switched '+n", "Switched '+(++n)").replace("<h1>", "<button>New</button><h1>"))   # fixed, and the numbers moved
+        a = again()
+        self.assertEqual((a["state"], a["saw"], used), ("fixed", "“Switched 0” became “Switched 1”", [1]))
+        c._brain = lambda: (self.Brain(plan, [], "Switched 1"), None, "stand-in")
+        save(stuck.replace("Switched '+n", "Switched '+77"))                                       # changed, still wrong
+        self.assertEqual(again()["state"], "other")
+        save(stuck.replace("Switch</button>", "Toggle</button>"))
+        a = again()
+        self.assertEqual(a["state"], "unsure")
+        self.assertIn('button "Switch"', a["saw"])
+        for k in (1, -1):
+            with self.assertRaises(self.checks.Refused):
+                c.again(r["id"], k)
 
     def test_facts_need_no_model(self):
         plan = [{"quote": "a lamp", "steps": [{"do": "look", "then": "ok"}]}]

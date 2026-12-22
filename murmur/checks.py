@@ -150,6 +150,76 @@ class Checks:
             self._thread.start()
         return self.status()
 
+    def again(self, rid, k):
+        """"Is it fixed?": the same steps as in an earlier report, for one of its problems."""
+        r = self.report(rid)
+        k = int(k)
+        if not 0 <= k < len(r["checks"]) or r["checks"][k]["state"] not in ("problem", "look"):
+            raise Refused("There is nothing to check again here.")
+        if r["url"].startswith("http") and answers(r["url"]) is None:
+            raise Refused("Nothing answers at that address. Start your app first.")
+        if not all("action" in s for s in r["checks"][k]["record"]["steps"]):
+            raise Refused("This report is too old for that. Do a full check again.")
+        with self._lock:
+            if self._thread and self._thread.is_alive():
+                raise Refused("A check is already running.")
+            self._stop.clear()
+            self._now = {"id": rid, "ts": time.time(), "url": r["url"], "request": r["request"], "stage": "again", "check": k, "plan": [], "steps": [], "picture": None}
+            self._thread = threading.Thread(target=self._run_again, args=(r, k), daemon=True, name="check-again")
+            self._thread.start()
+        return self.status()
+
+    def _run_again(self, r, k):
+        from .browser import Browser, clean_up_leftovers
+        from .witness import Stopped, is_it_fixed
+        held, error, out = {}, "", None
+        d = os.path.join(self.root, r["id"])
+
+        def brain():                                 # only if the page really changed: else no model is needed at all
+            held["brain"], held["server"], _ = self._brain()
+            self._open = held.get("browser"), held["server"]
+
+            def tell_stop():
+                if self._stop.is_set():
+                    raise Stopped()
+            held["brain"].before = tell_stop
+            return held["brain"]
+
+        def seen(step, page, rec):
+            if self._stop.is_set():
+                raise Stopped()
+            self._picture(d, {"check": k, "rec": rec, "step": step, "page": page}, "again-")
+        try:
+            clean_up_leftovers()
+            held["browser"] = Browser()
+            self._open = held["browser"], None
+            out = is_it_fixed(brain, lambda: held["browser"].page(r["url"]), r["request"], r["checks"][k], seen)
+        except Stopped:
+            error = "stopped"
+        except Refused as e:
+            error = str(e)
+        except Exception as e:
+            log.exception("check again failed")
+            error = f"The check broke off: {e}"[:200]
+        finally:
+            self._open = None, None
+            for x in (held.get("browser") and held["browser"].close, held.get("server") and held["server"].stop_server):
+                try:
+                    x and x()
+                except Exception:
+                    log.exception("closing after a check")
+        if out:
+            with open(os.path.join(d, "report.json"), encoding="utf-8") as f:
+                saved = json.load(f)
+            saved["checks"][k]["again"] = out | {"ts": time.time()}
+            tmp = os.path.join(d, "report.tmp")
+            with open(tmp, "w", encoding="utf-8") as f:
+                json.dump(saved, f, ensure_ascii=False)
+            os.replace(tmp, os.path.join(d, "report.json"))
+            log.info("check again: %s", out["state"])
+        with self._lock:
+            self._now |= {"stage": "done", "error": error}
+
     def status(self):
         with self._lock:
             running = bool(self._thread and self._thread.is_alive())
@@ -274,10 +344,10 @@ class Checks:
         finally:
             p.close()
 
-    def _picture(self, d, k):
+    def _picture(self, d, k, prefix=""):
         """Keep what the page looked like after this step, and show it to the app window."""
         rec, step = k["rec"], k["step"]
-        name = f"c{k['check']}s{len(rec['steps'])}.jpg"
+        name = f"{prefix}c{k['check']}s{len(rec['steps'])}.jpg"
         try:
             with open(os.path.join(d, name), "wb") as f:
                 f.write(k["page"].picture())
@@ -320,7 +390,7 @@ class Checks:
         return out
 
     def picture(self, rid, name):
-        if not re.fullmatch(r"c\d+s\d+\.jpg", str(name)):
+        if not re.fullmatch(r"(?:again-)?c\d+s\d+\.jpg", str(name)):
             raise Refused("There is no such picture.")
         with open(os.path.join(self._folder(rid), name), "rb") as f:
             return f.read()

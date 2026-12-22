@@ -587,6 +587,9 @@ class Api:
     def r_check_start(self, target, request):
         return self._told(self.ctl.checks.start, target, request)
 
+    def r_check_again(self, id, k):
+        return self._told(self.ctl.checks.again, id, k)
+
     def r_check_stop(self):
         self.ctl.checks.stop()
         return {"ok": True}

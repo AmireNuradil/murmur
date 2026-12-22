@@ -324,7 +324,7 @@ def try_it(brain, page, request, check, seen=lambda **k: None):
         if (lines, look) == old and not problem and a["action"] in ("click", "enter"):
             page.b.idle(PATIENCE)            # a clock needs a second for its first tick, a server a moment to answer
             text, lines, look = show(page)
-        step = {"did": did, "problem": problem, "notes": page.take_notes(), "page": lines, "look": look, "point": getattr(page, "point", None)}
+        step = {"did": did, "action": [a["action"], handle(old[0], a["target"]), a["text"]], "problem": problem, "notes": page.take_notes(), "page": lines, "look": look, "point": getattr(page, "point", None)}
         rec["steps"].append(step)
         seen(step=step, page=page, rec=rec)
         msgs += [{"role": "assistant", "content": json.dumps(a, ensure_ascii=False)},
@@ -503,9 +503,11 @@ def saw(rec, i, should=""):
     say = [t for t in say if not re.fullmatch(r"“(?:\[[^\]]*\] ?)+” (?:appeared|disappeared)", t)] or say     # nor a lone button
     if should and i >= 0:
         old, new = plain(before(rec, i)["page"]), plain(rec["steps"][i]["page"])
-        about = {w for w in re.findall(r"[^\W\d_]{4,}", should.lower())}
-        same = [x for x in new if x in old and re.search(r"\d", x) and '"' not in x and about & set(re.findall(r"[^\W\d_]{4,}", x.lower()))]
-        if len(same) == 1:
+        about = re.findall(r"[^\W\d_]{4,}", should.lower())
+        same = [(min(about.index(w) for w in set(re.findall(r"[^\W\d_]{4,}", x.lower())) & set(about)), x) for x in new
+                if x in old and re.search(r"\d", x) and '"' not in x and set(about) & set(re.findall(r"[^\W\d_]{4,}", x.lower()))]
+        same = [x for _, x in sorted(same)]              # what the sentence names first is what it is about
+        if same:
             say = say[:2] + [f"“{short(same[0])}” stayed the same"] if say != ["Nothing on the page changed"] else [f"“{short(same[0])}” stayed the same"]
     return "; ".join(say[:3]) or "Nothing on the page changed"
 
@@ -519,6 +521,70 @@ def short(line):
     line = re.sub(r'(checkbox|radio) *(?:"([^"]*)")? \((on|off)\)', lambda m: f"{'☑' if m.group(3) == 'on' else '☐'} {m.group(2) or ''}".strip(), line)
     line = re.sub(r'(?:button|link|clickable) "([^"]*)"', r"[\1]", line)
     return line if len(line) <= 90 else line[:88] + "…"
+
+
+# ------------------------------------------------------------------ "is it fixed now?"
+def handle(lines, n):
+    """A button or field by its name and which one of that name it is: numbers change when the page does."""
+    names = [(int(k), re.sub(r' (?:containing|set to) .*| *\((?:on|off)\).*| \((?:disabled|covered[^)]*)\)', "", x).strip())
+             for line in lines for k, x in re.findall(r"\[(\d+)\] ([^\[|]*)", line)]
+    mine = next((x for k, x in names if k == n), None)
+    return [mine, [k for k, x in names if x == mine].index(n)] if mine else [None, 0]
+
+
+def by_handle(lines, h):
+    """Its number on the page as it is now, or None."""
+    name, nth = h
+    found = [int(k) for line in lines for k, _ in re.findall(r"\[(\d+)\] ([^\[|]*)", line) if handle(lines, int(k))[0] == name]
+    return found[nth] if name and len(found) > nth else None
+
+
+def replay(page, old, upto, seen=lambda **k: None):
+    """Do exactly the steps of an earlier record again. (new record, '') or (what there is, why it isn't possible)."""
+    _, lines, look = show(page)
+    rec = {"start": lines, "look": look, "notes": page.take_notes(), "steps": []}
+    seen(step=None, page=page, rec=rec)
+    for s in old["steps"][:upto + 1]:
+        if s["problem"]:
+            continue
+        action, h, text = s["action"]
+        n = by_handle(lines, h) if h[0] else 0
+        if h[0] and n is None:
+            return rec, f"I can't find {h[0]} any more"
+        before_it = lines, look
+        problem = page.act(action, n, text)
+        _, lines, look = show(page)
+        if (lines, look) == before_it and action in ("click", "enter"):
+            page.b.idle(PATIENCE)
+            _, lines, look = show(page)
+        step = {"did": s["did"], "action": s["action"], "problem": problem, "notes": page.take_notes(), "page": lines, "look": look, "point": page.point}
+        rec["steps"].append(step)
+        seen(step=step, page=page, rec=rec)
+        if problem:
+            return rec, f"I couldn't do it: {problem}"
+    return rec, ""
+
+
+def is_it_fixed(brain, open_page, request, check, seen=lambda **k: None):
+    """After the AI's fix: the same steps again. {"state": same / fixed / other / unsure, "saw", "record"}. brain() gives
+    the model; it is only needed when something changed."""
+    old, i = check["record"], check["step"]
+    p = open_page()
+    try:
+        rec, why = replay(p, old, i, seen)
+    finally:
+        p.close()
+    if why:
+        return {"state": "unsure", "saw": why + ". The page has changed a lot, so do a full check again.", "record": rec}
+    j = len(rec["steps"]) - 1
+    then, now = (old["steps"][i] if i >= 0 else old | {"page": old["start"]}), (rec["steps"][j] if i >= 0 else rec | {"page": rec["start"]})
+    if check.get("sure"):                                # a crash or unreadable text: a fact, then as now
+        again = [f for f in facts(rec) if f[0] == (j if i >= 0 else -1)]
+        return {"state": "same" if again else "fixed", "saw": again[0][1] if again else "That doesn't happen any more.", "record": rec}
+    if plain(then["page"]) == plain(now["page"]) and then["look"] == now["look"]:
+        return {"state": "same", "saw": saw(rec, j, check["should"]), "record": rec}
+    should, times = judge(brain(), request, rec, j)
+    return {"state": "other" if times >= MAYBE else "fixed", "saw": saw(rec, j, check["should"]), "should": should if times >= MAYBE else "", "record": rec}
 
 
 def overall(checks):
