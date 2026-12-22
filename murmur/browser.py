@@ -100,12 +100,58 @@ class _Socket:
                 return msg.decode("utf-8", "replace")
 
 
+def clean_up_leftovers():
+    """Hidden browsers and their throwaway profiles that a killed Murmur left behind. Each profile says which process
+    owns it (Edge itself can't be asked: it restarts itself, so its parent is always gone)."""
+    try:
+        import psutil
+        tmp = tempfile.gettempdir()
+        dead = []
+        for name in os.listdir(tmp):
+            d = os.path.join(tmp, name)
+            if not name.startswith("murmur-browser-") or not os.path.isdir(d):
+                continue
+            try:
+                with open(os.path.join(d, "owner.txt")) as f:
+                    pid, born = f.read().split()
+                if psutil.pid_exists(int(pid)) and abs(psutil.Process(int(pid)).create_time() - float(born)) < 2:
+                    continue
+            except (OSError, ValueError):
+                if time.time() - os.path.getmtime(d) < 3600:       # no note: only if it's surely old
+                    continue
+            except psutil.Error:
+                pass
+            dead.append(d)
+        if not dead:
+            return
+        marks = [os.path.normcase(d) for d in dead]
+        for p in psutil.process_iter(["name"]):
+            if (p.info["name"] or "").lower() == "msedge.exe":
+                try:
+                    line = os.path.normcase(" ".join(p.cmdline()))
+                    if any(m in line for m in marks):
+                        p.kill()
+                except psutil.Error:
+                    continue
+        time.sleep(0.5)
+        for d in dead:
+            shutil.rmtree(d, ignore_errors=True)
+    except Exception:
+        pass
+
+
 class Browser:
     def __init__(self):
         exe = next((p for p in EDGE if os.path.exists(p)), None)
         if not exe:
             raise RuntimeError("Microsoft Edge not found")
         self.dir = tempfile.mkdtemp(prefix="murmur-browser-")
+        try:
+            import psutil
+            with open(os.path.join(self.dir, "owner.txt"), "w") as f:
+                f.write(f"{os.getpid()} {psutil.Process().create_time()}")
+        except Exception:
+            pass
         self.proc = subprocess.Popen(
             [exe, "--headless=new", "--remote-debugging-port=0", f"--user-data-dir={self.dir}", "--no-first-run",
              "--no-default-browser-check", "--disable-extensions", "--disable-sync", "--mute-audio", "--disable-gpu",

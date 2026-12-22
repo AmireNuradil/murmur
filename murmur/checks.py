@@ -60,7 +60,7 @@ def answers(url):
     """The page's title if something shows a web page there, else None."""
     try:
         with requests.get(url, timeout=(0.4, 1.5), stream=True, allow_redirects=True) as r:
-            if "html" not in r.headers.get("Content-Type", "").lower() or r.status_code >= 500:
+            if "html" not in r.headers.get("Content-Type", "").lower() or r.status_code >= 400:
                 return None
             text = next(r.iter_content(20000), b"").decode("utf-8", "replace")
         m = re.search(r"(?is)<title[^>]*>(.*?)</title>", text)
@@ -178,7 +178,7 @@ class Checks:
         return Brain(server.url, model), server, model
 
     def _run(self, rid, url, request):
-        from .browser import Browser
+        from .browser import Browser, clean_up_leftovers
         from .witness import Stopped, witness
         t0, server, browser, model = time.time(), None, None, ""
         d = os.path.join(self.root, rid)
@@ -204,6 +204,7 @@ class Checks:
                 self._picture(d, k)
 
         try:
+            clean_up_leftovers()
             brain, server, model = self._brain()
             browser = Browser()
             report["title"] = self._title(browser, url)

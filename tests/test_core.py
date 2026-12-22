@@ -1652,6 +1652,23 @@ class Check(TempDir):
             with self.assertRaises(ValueError):
                 b.page("https://example.com")
 
+    def test_leftovers_are_cleaned_up_but_never_a_browser_in_use(self):
+        import subprocess
+        from murmur import browser
+        code = ("import os,sys;sys.path.insert(0,%r);from murmur.browser import Browser;b=Browser();print(b.dir,flush=True);os._exit(1)" % os.getcwd())
+        left = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=60).stdout.strip()    # killed in the middle
+        self.assertTrue(os.path.isdir(left))
+        with browser.Browser() as b:
+            p = b.page(self.checks.target_url(self.page))
+            browser.clean_up_leftovers()
+            self.assertEqual(p.look()[2], "Lamp")                  # ours still works
+            for _ in range(20):
+                if not os.path.isdir(left):
+                    break
+                time.sleep(0.5)
+                browser.clean_up_leftovers()
+            self.assertFalse(os.path.isdir(left))
+
     def test_a_problem_with_pictures_and_a_text_for_the_ai(self):
         with open(self.page, "w", encoding="utf-8") as f:
             f.write(self.PAGE.replace("color:#fff", "color:#000").replace("n++;", ""))      # the counter is stuck
