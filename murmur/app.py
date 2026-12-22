@@ -85,6 +85,7 @@ class Controller:
         self.checks = Checks(cfg)             # "is it really done?": uses an app your AI made, in a hidden browser
         self.checks.on_done = self._check_done
         self.asker.savepoints, self.asker.open_page = self.savepoints, self.open_app
+        threading.Thread(target=self.checks.tidy, daemon=True, name="checks-tidy").start()
         self.mouse = MouseButtons(self.hotkeys.mouse_events)
         self.jobs = queue.Queue()
         self.model_ready = threading.Event()

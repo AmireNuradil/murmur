@@ -117,6 +117,7 @@ class Brain:
         if source is not None and source.kind == "ollama":
             self.url, self.model = source.url, source.model
         self.calls = self.wrote = 0
+        self.before = lambda: None              # called before every question; may raise Stopped
 
     def _ollama(self, messages, tokens, fmt=None, seed=0, timeout=300):
         body = {"model": self.model, "stream": False, "think": False, "keep_alive": "2m", "messages": messages,
@@ -136,6 +137,7 @@ class Brain:
 
     def fill(self, messages, fmt, tokens=500, seed=0):
         """An answer in the given form, or None if it was cut off or garbled. Another seed gives another opinion."""
+        self.before()
         self.calls += 1
         if self.source:
             messages = messages[:-1] + [dict(messages[-1], content=messages[-1]["content"] +
@@ -442,7 +444,7 @@ def not_asked(request, step):
     return step["did"].startswith("closed the page") and not REMEMBER.search(request)
 
 
-def look_into(brain, request, check, rec, known=None):
+def look_into(brain, request, check, rec, known=None, at=lambda i, n: None):
     """What to say about one check: {"state": problem / look / fine / unsure, "step", "saw", "should"}."""
     for i, wrong, should in facts(rec):
         return {"state": "problem", "sure": True, "step": i, "saw": wrong, "should": should}
@@ -452,6 +454,7 @@ def look_into(brain, request, check, rec, known=None):
     for i, s in enumerate(rec["steps"]):
         if s["problem"] or only_preparing(rec, i) or not_asked(request, s):
             continue
+        at(i + 1, len(rec["steps"]))
         # two tests often begin with the very same steps on the very same pages: one judgment is enough
         key = (tuple(x["did"] for x in rec["steps"][:i + 1]), tuple(tuple(x["page"]) for x in rec["steps"][:i + 1]))
         known = {} if known is None else known
@@ -530,7 +533,7 @@ def witness(brain, open_page, request, tell=lambda **k: None):
         finally:
             p.close()
         tell(stage="judge", check=n)
-        c.update(look_into(brain, request, c, c["record"], known))
+        c.update(look_into(brain, request, c, c["record"], known, lambda i, of: tell(stage="judge", check=n, at=i, of=of)))
         tell(stage="judged", check=n, result=c)
     return overall(checks), checks
 

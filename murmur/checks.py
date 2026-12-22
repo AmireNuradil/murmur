@@ -11,6 +11,7 @@ import logging
 import os
 import re
 import shutil
+import subprocess
 import threading
 import time
 import urllib.parse
@@ -120,6 +121,7 @@ class Checks:
         self._now = None            # the running check, for the app window
         self._stop = threading.Event()
         self._thread = None
+        self._open = None, None     # the hidden browser and the model server of a running check
         self.on_done = lambda report: None
 
     # ------------------------------------------------------------------ run
@@ -158,6 +160,18 @@ class Checks:
         t = self._thread
         if wait and t:
             t.join(wait)
+            if t.is_alive():                    # Murmur is quitting: don't leave 6 GB of graphics memory in use
+                browser, server = self._open
+                for p in (browser and browser.proc, server and server._proc):
+                    if p and p.poll() is None:
+                        subprocess.run(["taskkill", "/PID", str(p.pid), "/T", "/F"], capture_output=True, creationflags=0x08000000)
+
+    def tidy(self):
+        """At start: a browser or model server that a killed Murmur left behind in the middle of a check."""
+        from .browser import clean_up_leftovers
+        from .cleanup import LLM
+        clean_up_leftovers()
+        LLM(_Cfg(self.cfg))._stop_leftover()
 
     def _brain(self):
         """The model that judges: yours if you chose one for Ask on the Models page, else Murmur's own. (brain, server or None, name)"""
@@ -185,12 +199,15 @@ class Checks:
         report = {"id": rid, "ts": t0, "url": url, "title": "", "request": request, "verdict": "unsure", "checks": [], "error": ""}
         kept = []
 
-        def tell(stage, **k):
+        def tell_stop():
             if self._stop.is_set():
                 raise Stopped()
+
+        def tell(stage, **k):
+            tell_stop()
             with self._lock:
                 n = self._now
-                n["stage"] = stage
+                n["stage"], n["at"], n["of"] = stage, k.get("at"), k.get("of")
                 if stage == "planned":
                     n["plan"] = [{"quote": c["quote"], "state": ""} for c in k["checks"]]
                     kept.extend(k["checks"])
@@ -206,7 +223,9 @@ class Checks:
         try:
             clean_up_leftovers()
             brain, server, model = self._brain()
+            brain.before = lambda: tell_stop()
             browser = Browser()
+            self._open = browser, server
             report["title"] = self._title(browser, url)
             report["verdict"], _ = witness(brain, lambda: browser.page(url), request, tell)
         except Stopped:
@@ -217,6 +236,7 @@ class Checks:
             log.exception("check failed")
             report["error"] = f"The check broke off: {e}"[:200]
         finally:
+            self._open = None, None
             for x in (browser and browser.close, server and server.stop_server):
                 try:
                     x and x()

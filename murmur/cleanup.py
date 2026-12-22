@@ -402,9 +402,15 @@ class LLM:
         """Stop the private server on quit (only if Murmur started it)."""
         if self._proc and self._proc.poll() is None:
             try:
-                self._proc.terminate()
+                import psutil                       # with its model runner, which is what holds the graphics memory
+                p = psutil.Process(self._proc.pid)
+                for q in p.children(recursive=True) + [p]:
+                    try:
+                        q.kill()
+                    except psutil.Error:
+                        pass
             except Exception:
-                pass
+                self._proc.terminate()
 
     def has_model(self):
         try:

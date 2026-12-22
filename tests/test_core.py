@@ -1793,6 +1793,27 @@ class Check(TempDir):
             c.start(self.page, "a lamp with a switch")             # one at a time
         c.stop(wait=30)
         self.assertFalse(c.status()["running"])
+        with open(self.page, "w", encoding="utf-8") as f:
+            f.write(self.PAGE.replace("color:#fff", "color:#000"))
+        slow = self.Brain([{"quote": "a lamp", "steps": [{"do": "click", "then": "ok"}]}], [("click", 1, "")])
+        slow.before = lambda: None
+        think, busy = slow.fill, threading.Event()
+
+        def fill(messages, fmt, tokens=0, seed=0):
+            slow.before()                                          # as the real one does before every question
+            if "difference" in fmt["properties"]:
+                busy.set()
+                time.sleep(0.2)
+                return {"now": "", "should": "x y z", "shows": "", "difference": "no effect", "instead": "x y z"}
+            return think(messages, fmt, tokens, seed)
+        slow.fill, slow.wrong = fill, "x y z"
+        c._brain = lambda: (slow, None, "stand-in")
+        c.start(self.page, "a lamp with a switch")
+        self.assertTrue(busy.wait(30))                             # it is thinking...
+        t = time.time()
+        c.stop(wait=20)
+        self.assertLess(time.time() - t, 15)                       # ...and still stops soon
+        self.assertFalse(c.status()["running"])
         for bad in ("../x", "20260101-000000/../..", ""):
             with self.assertRaises(self.checks.Refused):
                 c.report(bad)
