@@ -258,6 +258,7 @@ class Controller:
             return
         audio = self.recorder.stop()     # returns at once; the worker collects the audio
         if audio is None:
+            log.info("no dictation: nothing was being recorded")
             return
         self.sounds.play("stop")
         self.busy += 1
@@ -266,6 +267,8 @@ class Controller:
 
     def on_cancel(self, silent=False):
         was = self.recorder.active
+        if was:                                  # a press that gives no text leaves a trace, never what was said
+            log.info("no dictation: %s after %.1fs", "short tap or paused" if silent else "cancelled", self.recorder.elapsed())
         self.recorder.cancel()
         if not silent:
             self.cancel_gen += 1
@@ -480,6 +483,7 @@ class Controller:
         audio = job.audio.audio()
         dur = len(audio) / 16000
         if dur < 0.3:
+            log.info("no dictation: only %.1fs of sound", dur)
             return
         # Safety net, step 1: the recording is saved before anything else can go wrong
         ts0 = time.time()
@@ -547,6 +551,7 @@ class Controller:
             return
         if not raw.strip():
             drop_recording()
+            log.info("no dictation: no speech in %.1fs", dur)
             self.ui(self.overlay.flash, "No speech detected", 1.5)
             return
 
