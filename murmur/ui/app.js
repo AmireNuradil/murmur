@@ -620,7 +620,7 @@ async function check(main, open) {
         <textarea id="ckr" placeholder="A to-do list where I can add tasks, tick them off and delete them. It has to remember everything.">${esc(CK.request)}</textarea>
         <p class="faint">Say it like you said it to your AI${has("dictation") ? ": press the mouse button and talk" : ""}. Murmur only checks what you asked for.</p></div>
       <div class="row"><button class="primary" id="ckgo">Check it</button>
-        <span class="faint">It really uses the app, so it can add, change and delete things in it. Takes a few minutes.</span></div>
+        <span class="faint">It really uses the app, so it can add, change and delete things in it. Takes 5 to 15 minutes; you can do something else meanwhile.</span></div>
       ${D.judge_at && D.judge_at !== "this PC" ? `<p class="ck-away">The texts on your app's pages and what you asked for go to your model ${esc(D.judge)} on ${esc(D.judge_at)}, because you chose it on the Models page. Pictures stay here.</p>` : ""}
       <p class="status bad" id="ckerr" role="alert" hidden></p>
     </form>

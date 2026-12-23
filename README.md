@@ -72,7 +72,7 @@ working version and one with a single hidden mistake of the kind AI tools make (
 
 The clicking, the record and the pictures are reliable; the judging is done by a 9B model that fits on an 8 GB card, and that
 is the weak part. Our own goal was 9 of 10 broken apps with at most 3 false alarms in 20, so it isn't there yet. Look at the
-pictures and decide for yourself. A check takes a few minutes.
+pictures and decide for yourself. A check takes 5 to 15 minutes on a laptop RTX 5060 (longer on battery).
 
 **Is it fixed?** When your AI says it repaired something, one click repeats the exact steps. If the page does the same as
 before, it isn't fixed, and that answer takes seconds and needs no AI at all.

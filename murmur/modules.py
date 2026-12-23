@@ -77,7 +77,7 @@ MODULES = [
     {"id": "check", "pillar": "agent", "name": "Check my app",
      "does": "Your AI says it's done? Murmur opens the app in a hidden browser, uses it like a person, and shows you what really happened. With save points to go back to.",
      "examples": ["“A to-do list that remembers my tasks” → “A deleted task came back after reopening the page”"],
-     "cost": "Nothing while idle; a check takes a few minutes and up to 6 GB of graphics memory",
+     "cost": "Nothing while idle; a check takes 5 to 15 minutes and up to 6 GB of graphics memory",
      "keeps": "Reports with pictures for 30 days and your save points, encrypted, on this PC", "needs": ["ask_model"],
      "keys": {"check_enabled": True}},
     {"id": "voice_replies", "pillar": "agent", "name": "Voice replies", "requires": ["ask"],
