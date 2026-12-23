@@ -265,6 +265,11 @@ class Controller:
         self.ui(self.overlay.set_state, "processing", self.mode, False)
         self.jobs.put(Job(audio, self.mode, self.rec_ctx, enter=enter))
 
+    def on_tapped(self):
+        """The talk keys were only tapped: without a word this looks as if Murmur were broken."""
+        keys = " + ".join(k.strip().capitalize() for k in (self.cfg.get("hotkey_dictate") or "ctrl+windows").replace("windows", "win").split("+"))
+        self.ui(self.overlay.flash, f"Hold {keys} while you talk. Or tap twice, then talk hands-free", 5)
+
     def on_cancel(self, silent=False):
         was = self.recorder.active
         if was:                                  # a press that gives no text leaves a trace, never what was said

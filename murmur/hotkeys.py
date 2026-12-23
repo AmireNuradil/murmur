@@ -52,6 +52,8 @@ class HotkeyEngine(threading.Thread):
         active = self.k_dict
         press_t = 0.0
         last_tap = 0.0
+        shortcut = False      # another key was pressed with the combo: a Windows shortcut
+        tapped_at = 0.0       # a single short tap: say how it works, unless a second one follows
         armed = False          # hands-free: keys released once, waiting for the stop press
         paste_prev = False
         mode_prev = False
@@ -116,7 +118,11 @@ class HotkeyEngine(threading.Thread):
                     continue
 
                 if state == IDLE:
+                    if tapped_at and now - tapped_at > self.cfg.get("double_tap_window", 0.45):
+                        tapped_at = 0.0
+                        self.ctl.on_tapped()
                     if c_dn or d_dn:
+                        tapped_at, shortcut = 0.0, False
                         mode = "command" if c_dn else "dictate"
                         active = self.k_cmd if c_dn else self.k_dict
                         if self._needs_dummy(active):
@@ -131,6 +137,7 @@ class HotkeyEngine(threading.Thread):
                             state = HOLD
 
                 elif state == HOLD:
+                    shortcut = shortcut or (now - press_t < 1.0 and winapi.other_key_down(active))
                     if esc_edge:
                         self.ctl.on_cancel()
                         state = WAIT_RELEASE
@@ -143,6 +150,7 @@ class HotkeyEngine(threading.Thread):
                         if now - press_t < self.cfg.get("tap_threshold", 0.30):
                             self.ctl.on_cancel(silent=True)
                             last_tap = now
+                            tapped_at = now if mode == "dictate" and not shortcut else 0.0
                         else:
                             self.ctl.on_stop()
                             last_tap = 0.0

@@ -1485,6 +1485,54 @@ class CompileAhead(TempDir):
         self.assertEqual(got, {"claude.exe": False, "somegame.exe": True, "chrome.exe": True, "cs2.exe": True})
         self.assertEqual(offline_config().get("mouse_fullscreen_apps"), [])                    # off unless you ask for it
 
+    def test_a_single_tap_says_how_it_works(self):
+        import queue
+        from murmur import hotkeys, winapi
+        down, said, stop = set(), [], [False]
+
+        class Ctl:
+            mouse = None
+            recorder = type("R", (), {"elapsed": staticmethod(lambda: 0)})()
+
+            def __getattr__(self, name):
+                return lambda *a, **k: said.append(name)
+
+        def combo(keys):
+            if stop[0]:
+                raise SystemExit                                    # ends the endless loop
+            return keys is h.k_dict and "talk" in down
+        h = hotkeys.HotkeyEngine.__new__(hotkeys.HotkeyEngine)
+        h.cfg, h.ctl, h.paused, h.mouse_events = offline_config(), Ctl(), False, queue.Queue()
+        h.reload()
+        old = winapi.combo_down, winapi.other_key_down, winapi.tap_dummy
+        winapi.combo_down, winapi.other_key_down, winapi.tap_dummy = combo, (lambda keys: "arrow" in down), (lambda: None)
+        t = threading.Thread(target=h.run, daemon=True)
+        t.start()
+
+        def press(seconds, *keys):
+            down.update(("talk",) + keys)
+            time.sleep(seconds)
+            down.clear()
+        try:
+            def after(*presses):
+                said.clear()
+                for p in presses:
+                    press(*p)
+                    time.sleep(0.12)
+                time.sleep(0.7)
+                return said.count("on_tapped")
+            self.assertEqual(after((0.12,)), 1)                     # one tap: the message, once
+            self.assertEqual(after((0.12, "arrow")), 0)             # a Windows shortcut
+            self.assertEqual(after((0.5,)), 0)                      # held: dictation as always
+            self.assertIn("on_stop", said)
+            self.assertEqual(after((0.12,), (0.12,)), 0)            # two taps: hands-free as always
+            self.assertIn("on_handsfree", said)
+        finally:
+            stop[0] = True
+            t.join(3)
+            winapi.combo_down, winapi.other_key_down, winapi.tap_dummy = old
+        self.assertFalse(t.is_alive())
+
     def test_no_window_in_front_at_start(self):
         from murmur import hotkeys, winapi
         h = hotkeys.HotkeyEngine.__new__(hotkeys.HotkeyEngine)

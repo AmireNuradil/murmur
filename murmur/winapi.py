@@ -109,6 +109,12 @@ def combo_down(keys):
     return bool(keys) and all(any(is_down(vk) for vk in alts) for alts in keys)
 
 
+def other_key_down(keys):
+    """A key that isn't part of the hotkey: Ctrl + Win + arrow is a Windows shortcut, not somebody who wants to talk."""
+    mine = {vk for alts in keys for vk in alts} | {0x10, 0x11, 0x12, 0x5B, 0x5C} | set(range(0xA0, 0xA6))
+    return any(is_down(vk) for vk in range(0x08, 0xDF) if vk not in mine)
+
+
 def any_modifier_down():
     return any(is_down(vk) for vk in MODIFIERS)
 
