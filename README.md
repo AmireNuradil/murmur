@@ -50,6 +50,38 @@ Things you can say:
 - Whispering works: quiet audio is boosted automatically
 - Any language Whisper knows (99), auto-detected. Set *Only detect these* to `en, ru` if you switch between those two
 
+## Check: "is it really done?"
+For people who build apps with AI. The AI says it works; Murmur looks for itself. Add **Check my app** in Modules, then
+open the **Check** page:
+
+1. Choose the app (Murmur finds the ones running on your PC, or pick an `.html` file) and say what you asked your AI for.
+2. Murmur opens it in a hidden browser and uses it like a person: clicks, types, reopens the page.
+3. You get a report with a picture of every step: what happened, what should have happened, and a **Copy for your AI**
+   button with the exact steps, so you don't have to write "it's still broken".
+
+It never sees the code, only what you would see. Everything runs on your PC with the Ask model (or the model you chose on
+the Models page). It only opens apps on this PC, never a live website, because it really presses the buttons.
+
+**Early version, and here is exactly how good it is.** Tested once each on 30 small apps nobody tuned it on, every app in a
+working version and one with a single hidden mistake of the kind AI tools make (`bench/witness`, sealed beforehand):
+
+| | "Problem" | "Look at this" | "No problem found" |
+|---|---|---|---|
+| 30 broken apps | **21** | 4 | 5 |
+| 30 working apps | 7 (false alarms) | 6 | **17** |
+
+The clicking, the record and the pictures are reliable; the judging is done by a 9B model that fits on an 8 GB card, and that
+is the weak part. Our own goal was 9 of 10 broken apps with at most 3 false alarms in 20, so it isn't there yet. Look at the
+pictures and decide for yourself. A check takes a few minutes.
+
+**Is it fixed?** When your AI says it repaired something, one click repeats the exact steps. If the page does the same as
+before, it isn't fixed, and that answer takes seconds and needs no AI at all.
+
+**Save points** (same page): a copy of your project from before the AI changes it. If it breaks or deletes something, one
+click brings everything back, and how it was before going back is saved too. By hand, every 5 minutes by itself, or by
+voice: *"Murmur, make a save point"*, *"Murmur, undo what the AI did"* (always asks first), *"Murmur, check my app"*.
+Links to other folders are never followed, and `node_modules`, `.git`, `.venv` and files over 50 MB are left alone.
+
 ## Two editions: Light and Full
 Switch in the tray (**Edition**), or turn single modules on in the app → **Modules**. Every Full feature can also be turned on by itself.
 
@@ -58,7 +90,7 @@ Switch in the tray (**Edition**), or turn single modules on in the app → **Mod
 | Dictation, Ask, reminders, skills | ✓ | ✓ |
 | Screen memory | text only, opt-in | + **screenshots when the screen changes** and their text (Windows OCR) |
 | Apps that hide their text (Claude, WhatsApp) | – | read with OCR |
-| **Timeline** (Rewind-style: scroll through your day, search, jump to the moment) | text | screenshots + text |
+| **Timeline** (scroll through your day, search, jump to the moment) | text | screenshots + text |
 | Agent (your model chains Murmur's safe tools) | – | ✓ |
 | Audio memory (what was **said** in videos, lessons, calls) | its own opt-in in both | |
 

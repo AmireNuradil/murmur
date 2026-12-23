@@ -111,6 +111,9 @@ class _Cfg:
         self.cfg = cfg
 
     def get(self, key, default=None):
+        if key == "llm_parallel":
+            from .witness import AT_ONCE
+            return AT_ONCE
         return f"http://127.0.0.1:{PORT}" if key == "llm_url" else {"kind": "builtin"} if key == "editor_source" else self.cfg.get(key, default)
 
 

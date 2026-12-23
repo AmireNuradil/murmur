@@ -100,6 +100,24 @@ class _Socket:
                 return msg.decode("utf-8", "replace")
 
 
+def _remove_profile(d):
+    """Delete a throwaway profile; its owner note goes last, so what is still in use now can be cleaned up later."""
+    try:
+        for e in list(os.scandir(d)):
+            if e.is_dir(follow_symlinks=False):
+                shutil.rmtree(e.path, ignore_errors=True)
+            elif e.name != "owner.txt":
+                try:
+                    os.remove(e.path)
+                except OSError:
+                    pass
+        if set(os.listdir(d)) <= {"owner.txt"}:
+            shutil.rmtree(d, ignore_errors=True)
+    except OSError:
+        pass
+    return not os.path.exists(d)
+
+
 def clean_up_leftovers():
     """Hidden browsers and their throwaway profiles that a killed Murmur left behind. Each profile says which process
     owns it (Edge itself can't be asked: it restarts itself, so its parent is always gone)."""
@@ -135,7 +153,7 @@ def clean_up_leftovers():
                     continue
         time.sleep(0.5)
         for d in dead:
-            shutil.rmtree(d, ignore_errors=True)
+            _remove_profile(d)
     except Exception:
         pass
 
@@ -235,8 +253,7 @@ class Browser:
         except Exception:
             pass
         for _ in range(10):
-            shutil.rmtree(self.dir, ignore_errors=True)
-            if not os.path.exists(self.dir):
+            if _remove_profile(self.dir):
                 break
             time.sleep(0.3)
 

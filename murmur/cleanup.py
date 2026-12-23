@@ -339,7 +339,7 @@ class LLM:
             return False
         env = dict(os.environ)
         env.update({                       # lean settings, for Murmur's private server only
-            "OLLAMA_NUM_PARALLEL": "1",
+            "OLLAMA_NUM_PARALLEL": str(self.cfg.get("llm_parallel", 1)),
             "OLLAMA_MAX_LOADED_MODELS": "1",
             "OLLAMA_FLASH_ATTENTION": "1",
             "OLLAMA_KV_CACHE_TYPE": "q8_0",

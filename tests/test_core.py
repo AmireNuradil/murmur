@@ -1436,10 +1436,10 @@ class CompileAhead(TempDir):
         c._model_upkeep()
         self.assertEqual(started, [1])
 
-    def test_talk_button_works_in_full_screen_except_in_games(self):
+    def test_talk_button_in_full_screen_only_where_you_want_it(self):
         from murmur import hotkeys, winapi
         h = hotkeys.HotkeyEngine.__new__(hotkeys.HotkeyEngine)
-        h.cfg = offline_config()
+        h.cfg = offline_config(mouse_fullscreen_apps=["claude.exe"])
         mouse = type("M", (), {"passthrough": False})()
         h.ctl = type("C", (), {"mouse": mouse})()
         old = winapi.user32, winapi.foreground, winapi.is_fullscreen
@@ -1457,7 +1457,8 @@ class CompileAhead(TempDir):
                 got[app[0]] = mouse.passthrough
         finally:
             winapi.user32, winapi.foreground, winapi.is_fullscreen = old
-        self.assertEqual(got, {"claude.exe": False, "somegame.exe": True, "chrome.exe": False, "cs2.exe": True})
+        self.assertEqual(got, {"claude.exe": False, "somegame.exe": True, "chrome.exe": True, "cs2.exe": True})
+        self.assertEqual(offline_config().get("mouse_fullscreen_apps"), [])                    # off unless you ask for it
 
     def test_no_window_in_front_at_start(self):
         from murmur import hotkeys, winapi

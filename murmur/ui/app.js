@@ -609,7 +609,8 @@ async function check(main, open) {
   if (D.running) return checkLive(main);
   if (open) return checkReport(main, open);
   main.innerHTML = `<div class="page"><header><h1>Is it really done?</h1>
-      <p class="mute wide-line">Your AI says the app works. Murmur opens it in a hidden browser, uses it the way a person would, and shows you what really happened.</p></header>
+      <p class="mute wide-line">Your AI says the app works. Murmur opens it in a hidden browser, uses it the way a person would, and shows you what really happened.</p>
+      <p class="faint wide-line">Early version. The pictures are always real, but the judgment comes from a small model on your PC: it misses some problems and sometimes worries about nothing. In our test it caught 21 of 30 broken apps and raised a false alarm on 7 of 30 working ones.</p></header>
     <form class="ck-form" id="ckf">
       <div class="block"><label for="ckt">The app</label>
         <div class="ck-apps" id="ckapps" aria-live="polite"><span class="faint">Looking for apps running on this PC…</span></div>
@@ -682,7 +683,7 @@ async function checkReport(main, id) {
   if (r.error && !r.checks) { main.innerHTML = `<p class="empty">${esc(r.error)}</p>`; return; }
   const bad = r.checks.filter(c => c.state === "problem").length, look = r.checks.filter(c => c.state === "look").length, fine = r.checks.filter(c => c.state === "fine").length;
   const head = bad ? `I found ${bad === 1 ? "a problem" : bad + " problems"}` : look ? (look === 1 ? "One thing to look at" : `${look} things to look at`) : r.verdict === "fine" ? "I found no problem" : r.error ? "I couldn't finish" : "I couldn't tell";
-  const sub = bad ? `${fine ? `${fine} other thing${fine > 1 ? "s" : ""} looked right. ` : ""}Look at the pictures to see if you agree.` : look ? "I'm not sure this is wrong. The pictures show what happened, so you can decide in a moment." : r.verdict === "fine" ? `I tried ${fine === 1 ? "one thing" : fine + " things"} and each did what you asked for. That doesn't prove everything else works.` : r.error && r.error !== "stopped" ? r.error : "See below for what I tried.";
+  const sub = bad ? `${fine ? `${fine} other thing${fine > 1 ? "s" : ""} looked right. ` : ""}Look at the pictures to see if you agree.` : look ? "I'm not sure this is wrong. The pictures show what happened, so you can decide in a moment." : r.verdict === "fine" ? `I tried ${fine === 1 ? "one thing" : fine + " things"} and each did what you asked for. That doesn't prove that everything works: it misses about one broken app in six.` : r.error && r.error !== "stopped" ? r.error : "See below for what I tried.";
   main.innerHTML = `<div class="page"><header><button class="ghost small ck-back" id="ckback">All checks</button><h1>${head}</h1><p class="mute wide-line">${esc(sub)}</p>
       <p class="faint">${esc(r.title)}, ${when(r.ts)}, took ${r.seconds < 90 ? r.seconds + " seconds" : Math.round(r.seconds / 60) + " minutes"}. You asked for: “${esc(r.request)}”</p></header>
     ${r.checks.map((c, k) => { const [t, cls] = STATE[c.state] || STATE.unsure; return `

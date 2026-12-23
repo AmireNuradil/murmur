@@ -14,6 +14,7 @@ An AI that wrote an app will say it works. This looks for itself, in a hidden br
 The program does the clicking and keeps the record; the model only decides what to try and what it means.
 Measured in bench/witness (apps that work and the same apps with one hidden mistake).
 """
+import concurrent.futures
 import difflib
 import json
 import logging
@@ -27,6 +28,7 @@ MAX_STEPS = 12              # per thing to try
 VOTES = 3                   # for a step that looks wrong
 LOOKS = 2                   # at every step; where something seems off, MORE in all
 MORE = 5
+AT_ONCE = 2                 # steps judged side by side
 PATIENCE = 1.3              # seconds to wait before saying that nothing happened
 SURE, MAYBE = 3, 2          # how many of those must come to the same end: "problem", "look at this"
 
@@ -460,22 +462,25 @@ def look_into(brain, request, check, rec, known=None, at=lambda i, n: None):
         return {"state": "problem", "sure": True, "step": i, "saw": wrong, "should": should}
     if not any(not s["problem"] for s in rec["steps"]):
         return {"state": "unsure", "step": None, "saw": "I couldn't find a way to try this.", "should": ""}
-    maybe = None
-    for i, s in enumerate(rec["steps"]):
-        if s["problem"] or only_preparing(rec, i) or not_asked(request, s):
-            continue
-        at(i + 1, len(rec["steps"]))
-        # two tests often begin with the very same steps on the very same pages: one judgment is enough
-        key = (tuple(x["did"] for x in rec["steps"][:i + 1]), tuple(tuple(x["page"]) for x in rec["steps"][:i + 1]))
-        known = {} if known is None else known
-        if key not in known:
-            known[key] = judge(brain, request, rec, i)
-        should, times = known[key]
-        if times >= MAYBE:
-            found = {"state": "problem" if times >= SURE else "look", "sure": False, "step": i, "saw": saw(rec, i, should), "should": should}
-            if times >= SURE:
-                return found
-            maybe = maybe or found
+    maybe, known = None, {} if known is None else known
+    todo = [i for i, s in enumerate(rec["steps"]) if not (s["problem"] or only_preparing(rec, i) or not_asked(request, s))]
+    # two tests often begin with the very same steps on the very same pages: one judgment is enough
+    key = lambda i: (tuple(x["did"] for x in rec["steps"][:i + 1]), tuple(tuple(x["page"]) for x in rec["steps"][:i + 1]))
+    pool = concurrent.futures.ThreadPoolExecutor(AT_ONCE)
+    try:
+        jobs = {i: pool.submit(judge, brain, request, rec, i) for i in todo if key(i) not in known}
+        for i in todo:
+            at(i + 1, len(rec["steps"]))
+            if i in jobs:
+                known[key(i)] = jobs[i].result()
+            should, times = known[key(i)]
+            if times >= MAYBE:
+                found = {"state": "problem" if times >= SURE else "look", "sure": False, "step": i, "saw": saw(rec, i, should), "should": should}
+                if times >= SURE:
+                    return found
+                maybe = maybe or found
+    finally:
+        pool.shutdown(wait=True, cancel_futures=True)          # a later step's judgment isn't needed any more
     return maybe or {"state": "fine", "step": None, "saw": "", "should": ""}
 
 
