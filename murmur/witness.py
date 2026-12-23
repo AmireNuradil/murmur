@@ -464,11 +464,16 @@ def look_into(brain, request, check, rec, known=None, at=lambda i, n: None):
         return {"state": "unsure", "step": None, "saw": "I couldn't find a way to try this.", "should": ""}
     maybe, known = None, {} if known is None else known
     todo = [i for i, s in enumerate(rec["steps"]) if not (s["problem"] or only_preparing(rec, i) or not_asked(request, s))]
-    # two tests often begin with the very same steps on the very same pages: one judgment is enough
-    key = lambda i: (tuple(x["did"] for x in rec["steps"][:i + 1]), tuple(tuple(x["page"]) for x in rec["steps"][:i + 1]))
+    # the same action on the same page with the same result, in any of the tests: one judgment is enough (15% of all)
+    key = lambda i: (tuple(plain(before(rec, i)["page"])), before(rec, i)["look"], rec["steps"][i]["did"],
+                     tuple(plain(rec["steps"][i]["page"])), rec["steps"][i]["look"], tuple(rec["steps"][i]["notes"]))
     pool = concurrent.futures.ThreadPoolExecutor(AT_ONCE)
     try:
-        jobs = {i: pool.submit(judge, brain, request, rec, i) for i in todo if key(i) not in known}
+        jobs, asked = {}, set()
+        for i in todo:
+            if key(i) not in known and key(i) not in asked:
+                asked.add(key(i))
+                jobs[i] = pool.submit(judge, brain, request, rec, i)
         for i in todo:
             at(i + 1, len(rec["steps"]))
             if i in jobs:

@@ -287,6 +287,8 @@ section.src .seg { justify-self: start; }
 .ck-plan li { display: grid; gap: 4px; color: var(--mute); }
 .ck-plan li.now, .ck-plan li.bad, .ck-plan li.good { color: var(--ink); }
 .ck-plan q, .ck-one q { quotes: "\201C" "\201D"; }
+.ck-found { color: var(--warn); font-size: 14px; } .ck-plan li.maybe .ck-found { color: var(--memory); }
+.ck-plan li.maybe { color: var(--ink); }
 .ck-back { justify-self: start; margin-bottom: 8px; }
 .ck-one { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; padding: 24px 0 30px; border-top: 1px solid var(--line); }
 .ck-one > header { display: flex; justify-content: space-between; gap: 20px; align-items: baseline; }

@@ -665,7 +665,7 @@ async function checkLive(main) {
     const s = await api("check/status"), n = s.now;
     if (!s.running) return go(n && n.id && n.error !== "stopped" ? "check:" + n.id : "check");
     $("#ckplan").innerHTML = n.plan.map((c, i) => { const now = i === n.check && !c.state; const [t, k] = now ? ["Trying it", "now"] : STATE[c.state] || STATE[""];
-      return `<li class="${k}"><q>${esc(c.quote)}</q><em class="ck-state ${k}">${t}</em></li>`; }).join("") || `<li class="wait">Reading what you asked for…</li>`;
+      return `<li class="${k}"><q>${esc(c.quote)}</q><em class="ck-state ${k}">${t}</em>${c.state === "problem" || c.state === "look" ? `<p class="ck-found">${esc(c.saw)}</p><p class="faint">${c.state === "look" ? "I expected" : "Should be"}: ${esc(c.should)}</p>` : ""}</li>`; }).join("") || `<li class="wait">Reading what you asked for…</li>`;
     const last = n.steps[n.steps.length - 1];
     if (!$("#ckstop").disabled) $("#ckdoing").innerHTML = n.stage === "start" ? "Waking up the model…" : n.stage === "plan" ? "Deciding what to try…" : n.stage === "judge" ? `Thinking about what it saw${n.of ? `, step ${n.at} of ${n.of}` : ""}…` : last ? didText(last) : "Looking at the page…";
     if (n.picture && n.picture !== shown) {

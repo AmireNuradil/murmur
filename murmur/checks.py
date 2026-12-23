@@ -253,7 +253,7 @@ class Checks:
         if sources.external(self.cfg, "ask"):
             s = sources.Source(sources.spec(self.cfg, "ask"))
             return Brain(source=s), None, s.model
-        from .ask import link_user_model
+        from .ask import link_user_model, text_only
         from .cleanup import LLM
         model = self.cfg.get("ask_model")
         server = LLM(_Cfg(self.cfg))
@@ -262,7 +262,7 @@ class Checks:
         if not link_user_model(model, server.models_dir):
             server.stop_server()
             raise Refused("Checking needs the Ask model. Download it in Modules, or choose your own model on the Models page.")
-        return Brain(server.url, model), server, model
+        return Brain(server.url, text_only(model, server.models_dir)), server, model
 
     def _run(self, rid, url, request):
         from .browser import Browser, clean_up_leftovers
@@ -289,7 +289,7 @@ class Checks:
                 if stage == "try":
                     n["steps"] = []
                 if stage == "judged":
-                    n["plan"][k["check"]]["state"] = k["result"]["state"]
+                    n["plan"][k["check"]] |= {f: k["result"][f] for f in ("state", "saw", "should")}
             if stage == "step":
                 self._picture(d, k)
 

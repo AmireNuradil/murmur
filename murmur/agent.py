@@ -188,7 +188,7 @@ class Agent:
         if sources.external(a.cfg, "ask"):
             src = sources.Source(sources.spec(a.cfg, "ask"))
             return src.chat(messages, max_tokens=500, temperature=0.1, tools=tool_schemas(), num_ctx=8192, timeout=180)
-        body = {"model": a.model, "stream": False, "think": False, "keep_alive": a.cfg.get("ask_keep_alive", "30s"),
+        body = {"model": a.runs, "stream": False, "think": False, "keep_alive": a.cfg.get("ask_keep_alive", "30s"),
                 "messages": messages, "tools": tool_schemas(),
                 "options": {"temperature": 0.1, "num_ctx": 8192, "num_predict": 500}}
         r = requests.post(a.llm.url + "/api/chat", json=body, timeout=180)

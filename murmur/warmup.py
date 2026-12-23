@@ -157,11 +157,13 @@ class Warmup:
             if (gpu.free_mb() or 0) >= int(cfg.get("llm_gpu_need_mb", 2600)) and llm.has_model():
                 return self.run(editor, llm.gpu_options())
             return False
-        if ask_model and self.pending(ask_model) and away() and not llm.user_models_on_gpu() \
-                and (gpu.free_mb() or 0) >= ASK_FREE_MB:
-            from .ask import link_user_model
+        if not ask_model:
+            return False
+        from .ask import link_user_model, text_only
+        runs = text_only(ask_model, llm.models_dir)
+        if self.pending(runs) and away() and not llm.user_models_on_gpu() and (gpu.free_mb() or 0) >= ASK_FREE_MB:
             if link_user_model(ask_model, llm.models_dir):
-                return self.run(ask_model, {"num_ctx": 8192})
+                return self.run(text_only(ask_model, llm.models_dir), {"num_ctx": 8192})
         return False
 
 

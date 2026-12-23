@@ -1304,6 +1304,31 @@ class SettingsFile(TempDir):
         self.assertTrue(os.path.exists(self.cm.CONFIG_PATH + ".broken"))
 
 
+class TextOnlyModel(TempDir):
+    """Ask's model without its picture part: a second entry, nothing copied, the original untouched."""
+    def test_twin(self):
+        from murmur.ask import text_only
+        lib = os.path.join(self.tmp, "manifests", "registry.ollama.ai", "library")
+
+        def save(repo, layers):
+            os.makedirs(os.path.join(lib, repo), exist_ok=True)
+            with open(os.path.join(lib, repo, "9b"), "w", encoding="utf-8") as f:
+                json.dump({"config": {"digest": "c"}, "layers": [{"mediaType": "application/vnd.ollama.image." + x, "digest": x + v} for x, v in layers]}, f)
+
+        def read(repo):
+            with open(os.path.join(lib, repo, "9b"), encoding="utf-8") as f:
+                return [x["digest"] for x in json.load(f)["layers"]]
+        save("big", [("model", "1"), ("projector", "1"), ("license", "1")])
+        self.assertEqual(text_only("big:9b", self.tmp), "murmur-text-big:9b")
+        self.assertEqual((read("murmur-text-big"), read("big")), (["model1", "license1"], ["model1", "projector1", "license1"]))
+        save("big", [("model", "2"), ("projector", "1")])                 # the model was updated: the entry follows
+        text_only("big:9b", self.tmp)
+        self.assertEqual(read("murmur-text-big"), ["model2"])
+        save("plain", [("model", "1")])
+        for name in ("plain:9b", "missing:9b", "somebody/big:9b"):
+            self.assertEqual(text_only(name, self.tmp), name)             # nothing to leave out: used as it is
+
+
 class CompileAhead(TempDir):
     """The graphics card's code is compiled in the background, never while you wait. A small fake model
     server stands in for the real one; nothing here uses the graphics card."""
@@ -1761,6 +1786,18 @@ class Check(TempDir):
                               ("A profile where I press save and see it again next time.", False), ("Список дел, который всё запоминает", False)):
             self.assertEqual(self.w.not_asked(request, again), skip, request)
         self.assertFalse(self.w.not_asked("A playlist.", {"did": 'clicked button "Up"'}))
+
+    def test_repeats_are_judged_once_and_problems_show_at_once(self):
+        with open(self.page, "w", encoding="utf-8") as f:
+            f.write(self.PAGE.replace("color:#fff", "color:#000").replace("n++;", ""))          # stuck: every click is the same
+        plan = [{"quote": q, "steps": [{"do": "click", "then": "1"}]} for q in ("a lamp", "a switch")]
+        brain = self.Brain(plan, [("click", 1, ""), ("click", 1, ""), ("done", 0, ""), ("done", 0, "")] * 2)
+        asked, fill = [], brain.fill
+        brain.fill = lambda m, fmt, tokens=0, seed=0: (asked.append(1) if "difference" in fmt["properties"] else None) or fill(m, fmt, tokens, seed)
+        self.run_check(brain)
+        self.assertEqual(len(asked), self.w.LOOKS)               # 4 equal steps in 2 tests: looked at like one
+        c, _ = self.run_check(self.Brain(plan[:1], [("click", 1, "")], "Switched 1"))
+        self.assertEqual(c.status()["now"]["plan"][0]["should"], "Switched 1")
 
     def test_the_judge_knows_whether_the_page_is_dark(self):
         rec = {"start": ["My cat"], "look": "light page", "notes": [], "steps": [{"did": "clicked", "problem": "", "notes": [], "look": "dark page", "page": ["My cat"]}]}
